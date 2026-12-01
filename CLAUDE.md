@@ -1,6 +1,6 @@
 # nogaria_Outlet
 
-> **Skills obrigatórias.** Invoque a skill `clean-dev` antes de escrever a primeira linha de qualquer tarefa de código — feature, correção de bug, refactor, migration, revisão. Antes de todo `git push`, deploy ou `supabase db push`, invoque a skill `local-gate` e rode `npm run verify:local` (sem Docker: `npm run verify:local:fast`; o hook de pre-push roda o gate rápido sozinho). Ao terminar a tarefa: `npm run verify:local:down` (derruba a stack local, preserva o volume). PR nasce em draft e só vira "ready" com o gate local verde.
+> **Skills obrigatórias.** Invoque **sempre** a skill `clean-dev` antes de escrever ou editar a primeira linha de código de qualquer tarefa — feature, correção de bug, refactor, migration, teste, script, config, revisão. Sem exceção, por menor que seja a mudança. Antes de todo `git push`, deploy ou `supabase db push`, invoque a skill `local-gate` e rode `npm run verify:local` (sem Docker: `npm run verify:local:fast`; o hook de pre-push roda o gate rápido sozinho). Ao terminar a tarefa: `npm run verify:local:down` (derruba a stack local, preserva o volume). PR nasce em draft e só vira "ready" com o gate local verde.
 
 ## Comandos
 
