@@ -50,7 +50,11 @@
     "test:campanhas": "node scripts/test_campanhas.mjs",
     "test:sacolas": "node scripts/test_sacolas.mjs",
     "test:elegibilidade": "node scripts/test_catalogo_elegibilidade.mjs",
-    "test:paginar": "node scripts/test_paginar.mjs"
+    "test:paginar": "node scripts/test_paginar.mjs",
+    "verify:local": "bash scripts/verify-local.sh",
+    "verify:local:fast": "bash scripts/verify-local.sh --fast",
+    "verify:local:down": "supabase stop",
+    "prepare": "bash scripts/install-git-hooks.sh 2>/dev/null || true"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",

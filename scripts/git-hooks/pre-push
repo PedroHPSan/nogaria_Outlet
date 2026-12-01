@@ -1,0 +1,30 @@
+#!/usr/bin/env sh
+# Gate local antes do push. Push é o que vira build faturado; commit é local e
+# de graça.
+#
+# Fonte versionada: scripts/git-hooks/pre-push. O `npm install` copia para
+# .git/hooks/ (scripts/install-git-hooks.sh). Editar aqui, não lá.
+#
+# Roda o gate rápido (sem Docker). Migration alterada pede o gate completo antes
+# do push — o hook avisa, não sobe stack.
+#
+# Bypass consciente: git push --no-verify — e registre no PR o motivo.
+
+# Branch cortada antes de o gate existir não tem o script: avisa e deixa passar,
+# em vez de recusar um push por causa de um hook que veio de outra branch.
+if ! grep -q '"verify:local:fast"' package.json 2>/dev/null; then
+  echo "pre-push: esta branch não tem 'verify:local:fast' — gate pulado. Atualize a branch com a main."
+  exit 0
+fi
+
+base=$(git merge-base HEAD origin/main 2>/dev/null || true)
+if [ -n "$base" ] && git diff --name-only "$base" HEAD | grep -qE '^(supabase/migrations|drizzle)/'; then
+  echo "pre-push: migration alterada — rode 'npm run verify:local' antes de subir."
+fi
+
+npm run verify:local:fast || {
+  echo ""
+  echo "✗ Gate local falhou — o push geraria um deployment que já se sabe quebrado."
+  echo "  Corrija, ou use 'git push --no-verify' assumindo o custo (e diga no PR)."
+  exit 1
+}
