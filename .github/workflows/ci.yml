@@ -7,6 +7,7 @@ jobs:
   build:
     name: Lint, test e build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
