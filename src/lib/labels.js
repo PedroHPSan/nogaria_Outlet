@@ -39,6 +39,24 @@ export const MEDIA_PRESETS = [
     note: "Rolo contínuo de 62 mm; comprimento de corte ajustável. Layout completo.",
   },
   {
+    id: "DK-11209",
+    label: "DK-11209 — 62 × 29 mm (recortada)",
+    width: 62,
+    height: 29,
+    compact: false,
+    continuous: false,
+    note: "Etiqueta pequena recortada. Layout curto: QR à esquerda, dados à direita.",
+  },
+  {
+    id: "DK-22205-29",
+    label: "DK-22205 — 62 mm contínuo (corte 29 mm)",
+    width: 62,
+    height: 29,
+    compact: false,
+    continuous: true,
+    note: "Rolo contínuo de 62 mm cortado a cada 29 mm. Layout curto: QR à esquerda, dados à direita.",
+  },
+  {
     id: "CUSTOM-100x50",
     label: "100 × 50 mm (recomendado no guia)",
     width: 100,
@@ -53,6 +71,47 @@ export const DEFAULT_MEDIA_ID = "DK-11201";
 
 export const getPreset = (id) =>
   MEDIA_PRESETS.find((m) => m.id === id) || MEDIA_PRESETS[0];
+
+// Abaixo desta altura (mm) o layout completo não cabe: usa o layout curto (62×29).
+const ALTURA_MIN_LAYOUT_COMPLETO = 40;
+
+// Medidas (mm) do layout curto. Topo um pouco maior: zona morta da térmica.
+export const SHORT_LAYOUT = { margem: 1.8, margemTopo: 3, qr: 20, gap: 1.5 };
+
+export const isShortPreset = (preset) =>
+  !preset.compact && preset.height < ALTURA_MIN_LAYOUT_COMPLETO;
+
+// Conteúdo do layout curto (62×29), compartilhado pelo LabelCard (HTML) e pelo PDF.
+// Cada linha: { text, size (pt), bold, mono, maxLines }. Sem checkboxes nem faixa de
+// estado — não cabem em 29 mm; o código do estado vai junto do lote.
+export function linhasEtiquetaCurta(label) {
+  const titulo = `NOGÁRIA · ${String(label.titulo || "").replace(/^NOGÁRIA OUTLET · /, "")}`;
+  const linhas = [
+    { text: titulo, size: 5, bold: true },
+    { text: label.sku, size: 10, bold: true, mono: true },
+  ];
+  if (label.tipo === "SALA") {
+    linhas.push({ text: label.nome, size: 8.5, bold: true, maxLines: 2 });
+    if (label.observacao) linhas.push({ text: label.observacao, size: 6.5, maxLines: 2 });
+    return linhas.filter((l) => l.text);
+  }
+  if (label.tipo === "CAIXA" || label.tipo === "MALA") {
+    if (label.apelido) linhas.push({ text: label.apelido, size: 8, bold: true });
+    linhas.push(
+      { text: `${label.tipo} · ${label.qtd} itens${label.pesoTxt ? ` · ${label.pesoTxt}` : ""}`, size: 6.5, bold: true },
+      { text: `Sala: ${label.sala}`, size: 6.5 },
+    );
+    if (label.lotes?.length) linhas.push({ text: `Lotes: ${label.lotes.join(", ")}`, size: 6 });
+    return linhas.filter((l) => l.text);
+  }
+  linhas.push(
+    { text: `Lote ${label.lote}${label.classe ? ` · Classe ${label.classe}` : ""} · ${label.estadoCodigo}`, size: 6.5 },
+    { text: label.produto, size: 7.5, bold: true, maxLines: 2 },
+    { text: `${label.tamanho ? `TAM ${label.tamanho} · ` : ""}Cx ${label.caixa_num} · ${label.sala}`, size: 6.5, bold: true },
+  );
+  if (label.aviso) linhas.push({ text: label.aviso, size: 6, bold: true });
+  return linhas.filter((l) => l.text);
+}
 
 // Mapeia o item para o código de estado da operação (cores do guia, impressas em preto).
 // Prioridade: sucata > avaria > quarentena (sem teste) > novo > usado.

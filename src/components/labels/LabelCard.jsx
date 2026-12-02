@@ -1,5 +1,6 @@
 import React from "react";
 import { LOGO_ICON, LOGO_ICON_RATIO } from "../../lib/logo";
+import { isShortPreset, linhasEtiquetaCurta, SHORT_LAYOUT } from "../../lib/labels";
 
 // Renderiza UMA etiqueta no tamanho físico do rolo (mm), preto sobre branco.
 // Compacto (rolos de 29 mm) = layout vertical empilhado.
@@ -320,7 +321,53 @@ function FullRoom({ label, tall = false }) {
   );
 }
 
+// --- Layout curto (62×29) ------------------------------------------------
+// QR à esquerda ocupando a altura; linhas de texto à direita (ver linhasEtiquetaCurta).
+function ShortLabel({ label, preset, preview }) {
+  const { margem, margemTopo, qr, gap } = SHORT_LAYOUT;
+  return (
+    <div
+      className={`label-card label-page${preview ? " label-preview" : ""}`}
+      style={{
+        width: mm(preset.width),
+        height: mm(preset.height),
+        boxSizing: "border-box",
+        padding: mm(margem),
+        paddingTop: mm(margemTopo),
+        color: "#000",
+        background: "#fff",
+        overflow: "hidden",
+        fontFamily: "Arial, Helvetica, sans-serif",
+        display: "flex",
+        gap: mm(gap),
+      }}
+    >
+      <div style={{ flexShrink: 0 }}>
+        <Qr data={label.qrData} size={qr} />
+      </div>
+      <div style={{ flex: 1, minWidth: 0, lineHeight: 1.15 }}>
+        {linhasEtiquetaCurta(label).map((l, i) => (
+          <div
+            key={i}
+            style={{
+              fontSize: `${l.size}pt`,
+              fontWeight: l.bold ? 800 : 400,
+              fontFamily: l.mono ? "monospace" : undefined,
+              ...(l.maxLines > 1
+                ? { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: l.maxLines, overflow: "hidden" }
+                : nowrap),
+            }}
+          >
+            {l.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function LabelCard({ label, preset, preview = false }) {
+  if (isShortPreset(preset)) return <ShortLabel label={label} preset={preset} preview={preview} />;
   const compact = preset.compact;
   // Etiqueta "alta" (DK-11202, 62×100): aproveita o espaço extra com QR/fontes
   // maiores e campos adicionais. Não afeta os formatos completos curtos (62×50, 100×50).

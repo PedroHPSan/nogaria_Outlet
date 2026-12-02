@@ -2,10 +2,39 @@
 // Reaproveita o objeto de etiqueta montado em labels.js (mesmo conteúdo do LabelCard).
 import { jsPDF } from "jspdf";
 import { LOGO_ICON, LOGO_ICON_RATIO } from "./logo";
+import { isShortPreset, linhasEtiquetaCurta, SHORT_LAYOUT } from "./labels";
 
 const ptToMm = (pt) => (pt * 25.4) / 72;
 
+// Layout curto (62×29): QR à esquerda, linhas de texto à direita.
+function drawShortLabel(doc, label, preset) {
+  const { margem, margemTopo, qr, gap } = SHORT_LAYOUT;
+  if (label.qrData) {
+    try {
+      doc.addImage(label.qrData, "PNG", margem, margemTopo, qr, qr);
+    } catch {
+      /* ignora QR inválido */
+    }
+  }
+  const x = margem + qr + gap;
+  const textW = preset.width - x - margem;
+  const yMax = preset.height - margem;
+  let y = margemTopo;
+  for (const l of linhasEtiquetaCurta(label)) {
+    doc.setFont(l.mono ? "courier" : "helvetica", l.bold ? "bold" : "normal");
+    doc.setFontSize(l.size);
+    const lh = ptToMm(l.size) * 1.15;
+    const linhas = doc.splitTextToSize(l.text, textW).slice(0, l.maxLines || 1);
+    for (const ln of linhas) {
+      if (y + lh > yMax) return; // não invade a margem inferior
+      doc.text(ln, x, y + ptToMm(l.size));
+      y += lh;
+    }
+  }
+}
+
 function drawLabel(doc, label, preset) {
+  if (isShortPreset(preset)) return drawShortLabel(doc, label, preset);
   const W = preset.width;
   const H = preset.height;
   const compact = preset.compact;
@@ -141,14 +170,17 @@ function drawLabel(doc, label, preset) {
 
 export function generateLabelsPdf(labels, preset, filename = "etiquetas-nogaria.pdf") {
   if (!labels?.length) return;
+  // jsPDF troca largura/altura se a orientação não bate com o formato
+  // (62×29 em "portrait" virava 29×62): deriva a orientação das medidas.
+  const orientation = preset.width > preset.height ? "landscape" : "portrait";
   const doc = new jsPDF({
     unit: "mm",
     format: [preset.width, preset.height],
-    orientation: "portrait",
+    orientation,
     compress: true,
   });
   labels.forEach((label, i) => {
-    if (i > 0) doc.addPage([preset.width, preset.height], "portrait");
+    if (i > 0) doc.addPage([preset.width, preset.height], orientation);
     drawLabel(doc, label, preset);
   });
   doc.save(filename);
