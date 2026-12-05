@@ -7,15 +7,20 @@ import {
 } from "../lib/orcamentos";
 import { STATUS_ORC, statusEfetivo, totais, mensagemCliente, podeTransitar } from "../lib/orcamentosCore";
 import { fmtBRL } from "../lib/model";
-import { usePodeGerirVenda } from "../lib/permissoes";
+import { usePodeGerirVenda, usePodeEstornarVenda } from "../lib/permissoes";
+import { devolverSacola, resumoDevolucao } from "../lib/devolucao";
+import EstornoVendaModal from "../components/EstornoVendaModal";
 
 const COR = {
   RASCUNHO: "bg-gray-100 text-gray-700", ENVIADO: "bg-sky-100 text-sky-700", RESERVADO: "bg-amber-100 text-amber-700",
-  VENDIDO: "bg-emerald-100 text-emerald-700", ENTREGUE: "bg-sky-100 text-sky-700", ABERTA: "bg-amber-100 text-amber-700", CANCELADO: "bg-red-100 text-red-700", EXPIRADO: "bg-gray-200 text-gray-500",
+  VENDIDO: "bg-emerald-100 text-emerald-700", ENTREGUE: "bg-sky-100 text-sky-700", ABERTA: "bg-amber-100 text-amber-700", CANCELADO: "bg-red-100 text-red-700", EXPIRADO: "bg-gray-200 text-gray-500", DEVOLVIDO: "bg-purple-100 text-purple-700",
 };
 
 export default function OrcamentosScreen({ user, onClose, onMudou }) {
   const gestor = usePodeGerirVenda(); // cancelar (libera a reserva): só gestor
+  const estornaVenda = usePodeEstornarVenda(); // devolver venda: só a Bárbara
+  const [devolvendo, setDevolvendo] = useState(null);
+  const [avisoDevolucao, setAvisoDevolucao] = useState(null);
   const [lista, setLista] = useState(null);
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
@@ -92,12 +97,31 @@ export default function OrcamentosScreen({ user, onClose, onMudou }) {
                 {pode("RESERVADO") && <button disabled={ocupado === orc.id} onClick={() => agir(orc, () => reservarOrcamento(orc, user))} className="px-3 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-bold">Reservar 48 h</button>}
                 {pode("VENDIDO") && <button disabled={ocupado === orc.id} onClick={() => window.confirm(`Confirmar venda de ${orc.itens.length} item(ns) por ${fmtBRL(t.total)}?`) && agir(orc, () => confirmarVenda(orc, user))} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">Confirmar venda</button>}
                 {gestor && pode("CANCELADO") && <button disabled={ocupado === orc.id} onClick={() => window.confirm("Cancelar o orçamento e liberar a reserva?") && agir(orc, () => cancelarOrcamento(orc))} className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 text-xs font-semibold">Cancelar</button>}
+                {estornaVenda && (ef === "VENDIDO" || ef === "ENTREGUE") && <button disabled={ocupado === orc.id} onClick={() => setDevolvendo(orc)} className="px-3 py-1.5 rounded-lg border border-red-300 text-red-700 text-xs font-semibold">Estornar venda</button>}
                 {ocupado === orc.id && <Loader2 className="w-4 h-4 animate-spin text-orange-500 self-center" />}
               </div>
             </div>
           );
         })}
       </div>
+      {devolvendo && (
+        <EstornoVendaModal titulo={`Estornar a venda ${devolvendo.codigo}`}
+          descricao={`Devolve o orçamento inteiro (${(devolvendo.itens || []).length} item(ns)) de ${devolvendo.cliente_nome || "cliente"}.`}
+          entregue={devolvendo.status === "ENTREGUE"} onFechar={() => setDevolvendo(null)}
+          onConfirmar={async (motivo, recebido) => {
+            const r = await devolverSacola(devolvendo.id, motivo, recebido);
+            setDevolvendo(null); setAvisoDevolucao(resumoDevolucao(r)); await carregar(); onMudou?.();
+          }} />
+      )}
+      {avisoDevolucao && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3" role="dialog" aria-label="Venda estornada">
+          <div className="bg-white rounded-2xl w-full max-w-md p-4 space-y-3">
+            <p className="font-bold text-gray-900">Venda estornada</p>
+            <p className="text-sm text-gray-700">{avisoDevolucao}</p>
+            <div className="flex justify-end"><button onClick={() => setAvisoDevolucao(null)} className="px-3 py-1.5 rounded-lg bg-gray-900 text-white text-xs font-bold">Ok</button></div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

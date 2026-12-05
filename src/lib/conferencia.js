@@ -142,19 +142,12 @@ export async function propagarEnriquecimentoIrmaos(sku, user) {
 
 // Move um item para outra etapa da triagem (ou DESCARTE) pela RPC `mover_etapa`, que registra o evento
 // "status:<novo>" com detalhe "de <etapa anterior>". VENDIDO/ENTREGUE NÃO passam por aqui: a venda é
-// `registrarVenda` (baixar_venda), a entrega é `marcarEntregue` e devolver ao estoque é `reabrirEstoque`.
+// `registrarVenda` (baixar_venda), a entrega é `marcarEntregue` e devolver ao estoque é `devolverItem`/`devolverSacola` (lib/devolucao.js, só a Bárbara).
 // Usado no avanço/retorno individual e no mover-etapa em massa.
 export async function moverEtapa(sku, novoStatus, user, deStatusLabel) {
   const { error } = await supabase.rpc("mover_etapa", {
     p_sku: sku, p_para: novoStatus, p_user: user.email, p_de_label: deStatusLabel || null,
   });
-  if (error) throw error;
-}
-
-// Devolução/cancelamento: tira o item de VENDIDO/ENTREGUE de volta ao estoque (RPC `reabrir_estoque`).
-// Exige o motivo; a venda anterior fica no histórico (evento). Não republica em canal nenhum.
-export async function reabrirEstoque(sku, motivo, user, para = "PRONTO") {
-  const { error } = await supabase.rpc("reabrir_estoque", { p_sku: sku, p_motivo: motivo, p_para: para, p_user: user.email });
   if (error) throw error;
 }
 
