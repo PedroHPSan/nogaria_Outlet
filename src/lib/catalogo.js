@@ -5,6 +5,7 @@ import { supabase } from "./supabase.js";
 import { LOTE_SEM, filtrarStatusItens } from "./model.js";
 import { DESTINO_SEM, DESTINO_INTL, CATALOGO_STATUS_EXCLUIR, CATALOGO_ESTADO_BADGE } from "./catalogoCore.js";
 import { destinosInternacionais } from "./destinos.js";
+import { lerTodas } from "./paginar.js";
 
 // Reexporta o núcleo puro para os consumidores antigos (PortfolioScreen, template).
 export {
@@ -36,9 +37,8 @@ export async function listarItensCatalogo(filtros = {}) {
     }
   }
 
-  const PAGE = 1000;
-  let data = [];
-  for (let from = 0; ; from += PAGE) {
+  // lerTodas propaga o erro de qualquer página: catálogo/PDF nunca saem com resultado parcial.
+  let data = await lerTodas((de, ate) => {
     let query = supabase.from("itens").select("*");
 
     if (lote === LOTE_SEM) query = query.is("lote", null);
@@ -66,14 +66,11 @@ export async function listarItensCatalogo(filtros = {}) {
       query = query.or(`sku.ilike.%${t}%,produto.ilike.%${t}%,marca.ilike.%${t}%,modelo.ilike.%${t}%`);
     }
 
-    const { data: chunk, error } = await query
+    return query
       .order("preco_ideal", { ascending: false, nullsFirst: false })
       .order("sku")
-      .range(from, from + PAGE - 1);
-    if (error || !chunk) break;
-    data = data.concat(chunk);
-    if (chunk.length < PAGE) break;
-  }
+      .range(de, ate);
+  });
 
   // Exclui condições não mapeadas (ou nulas). Feito no cliente porque comparar
   // texto acentuado com IN no PostgREST é frágil.

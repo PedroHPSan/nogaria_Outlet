@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { lazySeguro } from "../lib/lazySeguro";
 import { supabase } from "../lib/supabase";
 import { fmtBRL, statusMetaItem, CLASSE_STYLE, LOTE_SEM } from "../lib/model";
 import { carregarResultadoLotes, carregarVendasPorCanal, marcarEntregue } from "../lib/vendas";
+import FalhaCarga from "../components/FalhaCarga";
 import { Loader2, ChevronRight, Receipt, Truck, Check, TrendingUp, Package, Store, FileText, ShoppingBag, Instagram, Tag, LayoutDashboard, Megaphone } from "lucide-react";
 
 const OrcamentosScreen = lazySeguro(() => import("./OrcamentosScreen"));
@@ -25,6 +26,11 @@ export default function VendasScreen({ lotes = [], onOpen, user, refreshKey, onG
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [falhaLotes, setFalhaLotes] = useState(false);
+  const [falhaCanal, setFalhaCanal] = useState(false);
+  const [falhaLista, setFalhaLista] = useState(null); // null | { reset }
+  const [tentativa, setTentativa] = useState(0);
+  const abaDosItens = useRef(null); // aba que produziu a lista em tela
   const [aba, setAba] = useState("entregar"); // "entregar" | "entregues"
   const [marcando, setMarcando] = useState(null); // sku em entrega
   const [orcamentosOpen, setOrcamentosOpen] = useState(false);
@@ -44,19 +50,19 @@ export default function VendasScreen({ lotes = [], onOpen, user, refreshKey, onG
   useEffect(() => {
     let cancel = false;
     carregarResultadoLotes()
-      .then((rows) => { if (!cancel) setResultado(rows.filter((r) => r.n_itens > 0)); })
-      .catch(() => { if (!cancel) setResultado([]); });
+      .then((rows) => { if (!cancel) { setResultado(rows.filter((r) => r.n_itens > 0)); setFalhaLotes(false); } })
+      .catch((e) => { console.error("vendas: resultado por lote", e); if (!cancel) setFalhaLotes(true); });
     return () => { cancel = true; };
-  }, [refreshKey]);
+  }, [refreshKey, tentativa]);
 
   // Vendas por método de venda (canal_venda) — agregação no cliente.
   useEffect(() => {
     let cancel = false;
     carregarVendasPorCanal()
-      .then((rows) => { if (!cancel) setPorCanal(rows); })
-      .catch(() => { if (!cancel) setPorCanal([]); });
+      .then((rows) => { if (!cancel) { setPorCanal(rows); setFalhaCanal(false); } })
+      .catch((e) => { console.error("vendas: por método", e); if (!cancel) setFalhaCanal(true); });
     return () => { cancel = true; };
-  }, [refreshKey]);
+  }, [refreshKey, tentativa]);
 
   // Lista de itens vendidos/entregues conforme a aba.
   const buscar = useCallback(async (reset) => {
@@ -66,9 +72,18 @@ export default function VendasScreen({ lotes = [], onOpen, user, refreshKey, onG
     if (aba === "entregar") query = query.eq("status", "VENDIDO").is("entregue_em", null);
     else query = query.eq("status", "ENTREGUE");
     query = query.order("vendido_em", { ascending: false, nullsFirst: false }).range(from, from + PAGE - 1);
-    const { data, count: c } = await query;
-    setCount(c || 0);
-    setItens((prev) => (reset ? data || [] : [...prev, ...(data || [])]));
+    const { data, count: c, error } = await query;
+    if (error) {
+      console.error("vendas: lista de entregas", error);
+      // lista da outra aba não pode ficar sob o título desta
+      if (reset && abaDosItens.current !== aba) { setItens([]); setCount(0); }
+      setFalhaLista({ reset });
+    } else {
+      abaDosItens.current = aba;
+      setFalhaLista(null);
+      setCount(c || 0);
+      setItens((prev) => (reset ? data || [] : [...prev, ...(data || [])]));
+    }
     setLoading(false);
   }, [aba, page]);
 
@@ -177,9 +192,9 @@ export default function VendasScreen({ lotes = [], onOpen, user, refreshKey, onG
           <Receipt className="w-3.5 h-3.5" /> Vendas realizadas
         </p>
         <div className="grid grid-cols-3 gap-3 mt-3 text-sm desk:grid-cols-6">
-          <div className="bg-gray-800 rounded-xl p-3"><p className="text-gray-400 text-xs">Receita bruta</p><p className="font-bold text-emerald-400">{fmtBRL(tot.receita)}</p></div>
-          <div className="bg-gray-800 rounded-xl p-3"><p className="text-gray-400 text-xs">Lucro realizado</p><p className={`font-bold ${tot.lucro < 0 ? "text-red-400" : "text-emerald-400"}`}>{fmtBRL(tot.lucro)}</p></div>
-          <div className="bg-gray-800 rounded-xl p-3"><p className="text-gray-400 text-xs">Custo pago</p><p className="font-bold text-orange-400">{fmtBRL(tot.custo)}</p></div>
+          <div className="bg-gray-800 rounded-xl p-3"><p className="text-gray-400 text-xs">Receita bruta</p><p className="font-bold text-emerald-400">{resultado ? fmtBRL(tot.receita) : "—"}</p></div>
+          <div className="bg-gray-800 rounded-xl p-3"><p className="text-gray-400 text-xs">Lucro realizado</p><p className={`font-bold ${tot.lucro < 0 ? "text-red-400" : "text-emerald-400"}`}>{resultado ? fmtBRL(tot.lucro) : "—"}</p></div>
+          <div className="bg-gray-800 rounded-xl p-3"><p className="text-gray-400 text-xs">Custo pago</p><p className="font-bold text-orange-400">{resultado ? fmtBRL(tot.custo) : "—"}</p></div>
         </div>
       </div>
 
@@ -188,8 +203,9 @@ export default function VendasScreen({ lotes = [], onOpen, user, refreshKey, onG
         <h3 className="text-xs font-bold uppercase tracking-wide text-gray-500 mb-3 flex items-center gap-1.5">
           <TrendingUp className="w-3.5 h-3.5" /> Resultado por lote
         </h3>
+        {falhaLotes && <div className="mb-3"><FalhaCarga dadosAntigos={resultado != null} onTentar={() => setTentativa((t) => t + 1)} /></div>}
         {resultado == null ? (
-          <div className="py-6 text-center"><Loader2 className="w-6 h-6 animate-spin text-orange-500 mx-auto" /></div>
+          !falhaLotes && <div className="py-6 text-center"><Loader2 className="w-6 h-6 animate-spin text-orange-500 mx-auto" /></div>
         ) : !resultado.length ? (
           <p className="text-sm text-gray-400 py-6 text-center">Sem lotes com itens ainda.</p>
         ) : (
@@ -231,6 +247,7 @@ export default function VendasScreen({ lotes = [], onOpen, user, refreshKey, onG
       </div>
 
       {/* Por método de venda */}
+      {falhaCanal && <FalhaCarga dadosAntigos={porCanal != null} onTentar={() => setTentativa((t) => t + 1)} />}
       {porCanal && porCanal.length > 0 && (() => {
         const maxTotal = Math.max(...porCanal.map((c) => c.total), 1);
         return (
@@ -271,6 +288,10 @@ export default function VendasScreen({ lotes = [], onOpen, user, refreshKey, onG
           </div>
         </div>
 
+        {falhaLista && !loading && (
+          <div className="mb-2"><FalhaCarga dadosAntigos={itens.length > 0} onTentar={() => buscar(falhaLista.reset)} /></div>
+        )}
+
         <div className="space-y-1.5 desk:space-y-0 desk:grid desk:grid-cols-2 desk:gap-2">
           {itens.map((it) => {
             const sm = statusMetaItem(it);
@@ -304,12 +325,12 @@ export default function VendasScreen({ lotes = [], onOpen, user, refreshKey, onG
             );
           })}
           {loading && <div className="py-6 text-center"><Loader2 className="w-6 h-6 animate-spin text-orange-500 mx-auto" /></div>}
-          {!loading && itens.length < count && (
+          {!loading && !falhaLista && itens.length < count && (
             <button onClick={() => setPage((p) => p + 1)} className="w-full py-3 text-sm font-semibold text-orange-600">
               Carregar mais ({(count - itens.length).toLocaleString("pt-BR")} restantes)
             </button>
           )}
-          {!loading && !itens.length && (
+          {!loading && !falhaLista && !itens.length && (
             <div className="text-center py-12 text-gray-400">
               <Package className="w-9 h-9 mx-auto mb-2 opacity-40" />
               <p className="text-sm">{aba === "entregar" ? "Nada pendente de entrega." : "Nenhuma entrega registrada."}</p>

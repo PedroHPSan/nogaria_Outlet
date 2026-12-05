@@ -54,6 +54,7 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
   const [falha, setFalha] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [resultado, setResultado] = useState(null); // vw_lote_resultado (lucro realizado por lote)
+  const [falhaResultado, setFalhaResultado] = useState(false);
   const [throughput, setThroughput] = useState(null); // vw_throughput_dia (ritmo)
   const [prod, setProd] = useState(null);             // vw_produtividade_dia (equipe)
   const [fin, setFin] = useState(null);               // vw_precificacao_resumo (financeiro)
@@ -138,14 +139,14 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
     return () => { cancel = true; };
   }, [refreshKey, tentativa]);
 
-  // Resultado realizado por lote (view vw_lote_resultado). Silencioso se a view não existir.
+  // Resultado realizado por lote (view vw_lote_resultado). Falha mantém a leitura anterior e avisa.
   useEffect(() => {
     let cancel = false;
     carregarResultadoLotes()
-      .then((rows) => { if (!cancel) setResultado(rows.filter((r) => Number(r.n_vendidos) > 0)); })
-      .catch(() => { if (!cancel) setResultado([]); });
+      .then((rows) => { if (!cancel) { setResultado(rows.filter((r) => Number(r.n_vendidos) > 0)); setFalhaResultado(false); } })
+      .catch((e) => { console.error("painel: resultado por lote", e); if (!cancel) setFalhaResultado(true); });
     return () => { cancel = true; };
-  }, [refreshKey]);
+  }, [refreshKey, tentativa]);
 
   // Views de apoio do painel (ritmo, equipe, financeiro, caixas). Best-effort.
   useEffect(() => {
@@ -387,6 +388,8 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
         className="w-full rounded-xl py-2.5 text-sm font-bold bg-white border border-gray-200 text-gray-700 shadow-sm">
         Destinos e locais de storage
       </button>
+
+      {falhaResultado && <FalhaCarga dadosAntigos={!!resultado} onTentar={tentarDeNovo} />}
 
       {resultado && resultado.length > 0 && (
         <div className="bg-white rounded-2xl border border-gray-200 p-4">

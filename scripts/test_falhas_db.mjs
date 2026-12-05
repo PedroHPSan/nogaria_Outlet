@@ -4,8 +4,11 @@ import { chamadas, responderCom } from "./fake_supabase.mjs";
 
 const { contarItensPorCaixa, atualizarCaixa, registrarChegada, concluirConferencia } = await import("../src/lib/caixas.js");
 const { alocarCaixaNaSala } = await import("../src/lib/salas.js");
-const { enviarFoto, apagarFoto } = await import("../src/lib/fotos.js");
+const { enviarFoto, apagarFoto, marcarFotoFeita, copiarFotos } = await import("../src/lib/fotos.js");
 const { atribuirLote } = await import("../src/lib/conferencia.js");
+const { listarItensCatalogo } = await import("../src/lib/catalogo.js");
+const { carregarVendasPorCanal, carregarResultadoLotes } = await import("../src/lib/vendas.js");
+const { listarCalcados } = await import("../src/lib/portfolio.js");
 
 let passou = 0;
 const ok = (msg) => { passou++; console.log(`  ok  ${msg}`); };
@@ -16,6 +19,22 @@ const pagina = Array.from({ length: 1000 }, () => ({ caixa_id: "CX-001" }));
 let n = 0;
 responderCom(() => (n++ === 0 ? { data: pagina, error: null } : falhou));
 await assert.rejects(contarItensPorCaixa(), /falhou/); ok("falha na 2ª página não vira contagem parcial");
+
+const cheia = Array.from({ length: 1000 }, (_, i) => ({ sku: `NOG-001-${i}` }));
+for (const [nome, ler] of [
+  ["catálogo", () => listarItensCatalogo()],
+  ["vendas por método", () => carregarVendasPorCanal()],
+  ["resultado por lote", () => carregarResultadoLotes()],
+  ["calçados", () => listarCalcados()],
+]) {
+  let p = 0;
+  responderCom(() => (p++ === 0 ? { data: cheia, error: null } : falhou));
+  await assert.rejects(ler(), /falhou/); ok(`${nome}: falha na 2ª página é propagada`);
+}
+let lote = 0;
+responderCom(() => (lote++ === 0 ? { data: [], error: null } : falhou));
+await assert.rejects(listarItensCatalogo({ skus: cheia.slice(0, 200).map((i) => i.sku) }), /falhou/);
+ok("catálogo: falha no 2º bloco de SKUs é propagada");
 
 const user = { email: "teste@exemplo.test" };
 const feliz = { data: [{ sku: "NOG-001-001" }], error: null };
@@ -37,6 +56,17 @@ assert.ok(fez("storage", "remove")); ok("falha na linha da foto lança e remove 
 quebrarEm("fotos", "delete");
 await assert.rejects(apagarFoto({ id: 1, storage_path: "a/b.jpg" }), /falhou/);
 assert.ok(!fez("storage", "remove")); ok("linha não apagada preserva o arquivo");
+quebrarEm("itens", "update");
+await assert.rejects(marcarFotoFeita("NOG-001-001"), /falhou/); ok("falha ao marcar item fotografado é propagada");
+responderCom((c) => {
+  if (c.tabela === "itens") return falhou;
+  return { data: c.tabela === "fotos" && c.op === "select" ? [{ storage_path: "a/b.jpg", ordem: 0 }] : null, error: null };
+});
+const erroOriginal = console.error;
+console.error = () => {};
+assert.equal(await copiarFotos("NOG-001-001", "NOG-001-002"), 1);
+console.error = erroOriginal;
+assert.ok(fez("itens", "update")); ok("cópia mantém a contagem se a marcação falha");
 
 console.log("atribuir lote");
 quebrarEm("eventos", "update");
