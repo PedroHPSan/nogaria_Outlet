@@ -172,8 +172,10 @@ check(vendaFicha.status >= 400 && /reservado por 5591900000009/.test(JSON.string
 check((await rpc("baixar_venda", { p_sku: v3, p_valor: 50, p_canal_venda: "WhatsApp", p_pedido_ref: "OK-1", p_user: "teste" }, USER)).status < 300, "venda de item livre passa pela RPC");
 check((await rpc("mover_etapa", { p_sku: v3, p_para: "PRONTO", p_user: "teste" }, USER)).status >= 400, "voltar item vendido por mover_etapa é recusado");
 check((await rpc("marcar_entregue", { p_sku: v3, p_user: "teste" }, USER)).status < 300, "marcar_entregue por RPC");
-const reab = await rpc("reabrir_estoque", { p_sku: v3, p_motivo: "cliente devolveu", p_para: "PRONTO", p_user: "teste" }, USER);
-check(reab.status < 300 && ((await rest(`/itens?sku=eq.${v3}`)).data as any[])[0].status === "PRONTO", "reabrir_estoque devolve o item ao estoque");
+check((await rpc("reabrir_estoque", { p_sku: v3, p_motivo: "cliente devolveu", p_para: "PRONTO", p_user: "teste" }, USER)).status >= 400, "reabrir_estoque fechado para usuário logado");
+check((await rpc("venda_devolver_item", { p_sku: v3, p_motivo: "cliente devolveu", p_recebido_fisicamente: true }, USER)).status >= 400, "devolução de venda: usuário sem pode_estornar é recusado");
+const reab = await rpc("reabrir_estoque", { p_sku: v3, p_motivo: "cliente devolveu", p_para: "PRONTO", p_user: "teste" }); // service_role
+check(reab.status < 300 && ((await rest(`/itens?sku=eq.${v3}`)).data as any[])[0].status === "PRONTO", "reabrir_estoque (service_role) devolve o item ao estoque");
 
 console.log("== 8. Retirada em todos os canais (N4) ==");
 const w1 = sku(8, 1);

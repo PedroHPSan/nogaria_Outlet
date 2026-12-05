@@ -1,4 +1,4 @@
-// N2 (#85): o app só muda status de item por RPC (mover_etapa / baixar_venda / marcar_entregue / reabrir_estoque).
+// N2 (#85): o app só muda status de item por RPC (mover_etapa / baixar_venda / marcar_entregue / venda_devolver_*).
 // Teste estático: falha se algum arquivo de src/ grava `status` direto em `itens`. Rode: npm run test:statusrpc
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -34,7 +34,8 @@ for (const [rotulo, re] of PADROES.map(([r, t]) => [t, r])) {
 console.log("os pontos de transição usam as RPCs");
 const lib = Object.fromEntries(src);
 ok(/rpc\("mover_etapa"/.test(lib["src/lib/conferencia.js"]), "moverEtapa → RPC mover_etapa");
-ok(/rpc\("reabrir_estoque"/.test(lib["src/lib/conferencia.js"]), "reabrirEstoque → RPC reabrir_estoque");
+ok(/rpc\("venda_devolver_item"/.test(lib["src/lib/devolucao.js"]) && /rpc\("venda_devolver_sacola"/.test(lib["src/lib/devolucao.js"]), "devolverItem/devolverSacola → RPCs venda_devolver_*");
+ok(!/reabrir_estoque|reabrirEstoque/.test(Object.values(lib).join("\n").replace(/\/\/.*$/gm, "")), "o app não chama mais reabrir_estoque (porta fechada)");
 ok(/rpc\("marcar_entregue"/.test(lib["src/lib/vendas.js"]), "marcarEntregue → RPC marcar_entregue");
 ok(/rpc\("baixar_venda"/.test(lib["src/lib/vendas.js"]), "registrarVenda → RPC baixar_venda");
 ok(/registrarVenda\(it\.sku/.test(lib["src/screens/ItemDetail.jsx"]), "ficha vende por registrarVenda");

@@ -11,7 +11,10 @@ import { buildProductLabel, genQrDataUrl } from "../lib/labels";
 import { enviarFoto, definirFotoPrincipal } from "../lib/fotos";
 import { avisosSubstituicao } from "../lib/catalogarStats";
 import { registrarVenda, marcarEntregue } from "../lib/vendas";
-import { moverEtapa, reabrirEstoque, desmembrarItem, aplicarProdutoACatalogar, contarACatalogarDoLote, testeObrigatorio, registrarSemTeste, propagarCategoriaIrmaos, propagarEnriquecimentoIrmaos } from "../lib/conferencia";
+import { usePodeEstornarVenda, MSG_SO_BARBARA_ESTORNO } from "../lib/permissoes";
+import { devolverItem, resumoDevolucao } from "../lib/devolucao";
+import EstornoVendaModal from "../components/EstornoVendaModal";
+import { moverEtapa, desmembrarItem, aplicarProdutoACatalogar, contarACatalogarDoLote, testeObrigatorio, registrarSemTeste, propagarCategoriaIrmaos, propagarEnriquecimentoIrmaos } from "../lib/conferencia";
 import { MEDIDAS_FONTE, fonteLabel, estimarPorCategoria, registrarMedida } from "../lib/medidas";
 import { diagnosticarPorCanal } from "../lib/export";
 import { buscarViasImpressao } from "../lib/printLog";
@@ -88,6 +91,8 @@ function Field({ label, children }) {
 
 export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClose, onSaved }) {
   const [it, setIt] = useState({ ...item });
+  const estornaVenda = usePodeEstornarVenda(); // devolver venda ao estoque: só a Bárbara
+  const [devolvendo, setDevolvendo] = useState(false);
   const [fotos, setFotos] = useState([]);
   const [buscaWeb, setBuscaWeb] = useState(false);
   const [editandoFoto, setEditandoFoto] = useState(null); // foto em edição (remover fundo)
@@ -236,22 +241,32 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
   const prev = idx > 0 ? STATUS_FLOW[idx - 1] : null;
 
   // Volta o item para a etapa anterior, com registro no histórico (rastreabilidade).
+  // VENDIDO/ENTREGUE não "voltam etapa": é estorno de venda (só a Bárbara), pelo modal → venda_devolver_item.
   const voltarEtapa = async () => {
     if (!prev) return;
-    const vendido = it.status === "VENDIDO" || it.status === "ENTREGUE";
-    // Devolução de item vendido/entregue: pede o motivo e usa reabrir_estoque (a venda anterior fica no histórico).
-    const motivo = vendido ? window.prompt(`Devolver este item ao estoque (volta para "${prev.label}"). Motivo da devolução:`) : null;
-    if (vendido && !motivo?.trim()) return;
-    if (!vendido && !window.confirm(`Voltar este item para "${prev.label}"?`)) return;
+    if (it.status === "VENDIDO" || it.status === "ENTREGUE") {
+      if (!estornaVenda) { alert(MSG_SO_BARBARA_ESTORNO); return; }
+      setDevolvendo(true);
+      return;
+    }
+    if (!window.confirm(`Voltar este item para "${prev.label}"?`)) return;
     try {
-      if (vendido) await reabrirEstoque(it.sku, motivo, user, "PRONTO");
-      else await moverEtapa(it.sku, prev.id, user, statusMeta(it.status).label);
+      await moverEtapa(it.sku, prev.id, user, statusMeta(it.status).label);
       const { data: fresco } = await supabase.from("itens").select("*").eq("sku", it.sku).single();
-      setIt((p) => ({ ...p, ...(fresco || { status: vendido ? "PRONTO" : prev.id }) }));
+      setIt((p) => ({ ...p, ...(fresco || { status: prev.id }) }));
       onSaved();
     } catch (e) {
       alert("Falha ao voltar etapa: " + (e.message || e));
     }
+  };
+
+  const confirmarDevolucao = async (motivo, recebido) => {
+    const r = await devolverItem(it.sku, motivo, recebido);
+    const { data: fresco } = await supabase.from("itens").select("*").eq("sku", it.sku).single();
+    setIt((p) => ({ ...p, ...(fresco || { status: "PRONTO" }) }));
+    setDevolvendo(false);
+    onSaved();
+    alert(resumoDevolucao(r));
   };
 
   const escolherSala = async (salaId) => {
@@ -1298,6 +1313,11 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
             <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" /> {gate}
             {GATE_ABA[next?.id] && <span className="underline font-semibold">Ir para {ABAS.find((a) => a.id === GATE_ABA[next.id])?.label}</span>}
           </button>
+        )}
+        {devolvendo && (
+          <EstornoVendaModal titulo={`Estornar a venda de ${it.sku}`}
+            descricao={`Devolve este item vendido${it.pedido_ref ? ` (pedido ${it.pedido_ref})` : ""}. Se ele foi vendido numa sacola/orçamento, estorne pela tela de sacolas.`}
+            entregue={it.status === "ENTREGUE"} onFechar={() => setDevolvendo(false)} onConfirmar={confirmarDevolucao} />
         )}
         <div className="flex gap-2">
           {prev && (

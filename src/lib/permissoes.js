@@ -13,7 +13,7 @@ export function podeGerirVenda() {
   return cache;
 }
 
-export const limparPermissoes = () => { cache = null; };
+export const limparPermissoes = () => { cache = null; cacheEstorno = null; };
 
 export function usePodeGerirVenda() {
   const [pode, setPode] = useState(false);
@@ -27,3 +27,23 @@ export function usePodeGerirVenda() {
 
 export const MSG_SO_GESTOR_PRECO = "Só Bárbara e Valentina podem alterar o preço de venda depois do cadastro.";
 export const MSG_SO_GESTOR_SEPARACAO = "Só Bárbara e Valentina podem cancelar a separação do item.";
+
+// Estorno de venda (devolução): só quem tem gestores_venda.pode_estornar (hoje só a Bárbara; a Valentina NÃO).
+// A trava de verdade é no banco (RPCs venda_devolver_*, migration 20261205100000); aqui só esconde o botão.
+let cacheEstorno = null;
+export function podeEstornarVenda() {
+  if (!cacheEstorno) {
+    cacheEstorno = supabase.rpc("pode_estornar_venda").then(({ data, error }) => (error ? false : data === true));
+  }
+  return cacheEstorno;
+}
+export function usePodeEstornarVenda() {
+  const [pode, setPode] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    podeEstornarVenda().then((v) => { if (vivo) setPode(v); });
+    return () => { vivo = false; };
+  }, []);
+  return pode;
+}
+export const MSG_SO_BARBARA_ESTORNO = "Só a Bárbara pode estornar uma venda.";

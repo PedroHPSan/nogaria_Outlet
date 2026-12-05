@@ -2,7 +2,7 @@
 // mensagem para o cliente. Sem rede — importável em testes Node.
 import { precoVenda } from "./export.js";
 
-export const STATUS_ORC = ["RASCUNHO", "ENVIADO", "RESERVADO", "ABERTA", "VENDIDO", "ENTREGUE", "CANCELADO", "EXPIRADO"];
+export const STATUS_ORC = ["RASCUNHO", "ENVIADO", "RESERVADO", "ABERTA", "VENDIDO", "ENTREGUE", "CANCELADO", "EXPIRADO", "DEVOLVIDO"];
 export const HORAS_VALIDADE = 48;
 // Sacola de WhatsApp (status ABERTA): prazo para o cliente pagar.
 export const DIAS_PRAZO_SACOLA = 3;
@@ -12,7 +12,7 @@ const TRANSICOES = {
   ENVIADO: ["RESERVADO", "VENDIDO", "CANCELADO", "EXPIRADO"],
   RESERVADO: ["VENDIDO", "CANCELADO", "EXPIRADO"],
   ABERTA: ["VENDIDO", "CANCELADO", "EXPIRADO"],
-  VENDIDO: ["ENTREGUE"], ENTREGUE: [], CANCELADO: [], EXPIRADO: [],
+  VENDIDO: ["ENTREGUE"], ENTREGUE: [], CANCELADO: [], EXPIRADO: [], DEVOLVIDO: [], // DEVOLVIDO só pela RPC venda_devolver_sacola
 };
 export const podeTransitar = (de, para) => (TRANSICOES[de] || []).includes(para);
 export const terminal = (status) => (TRANSICOES[status] || []).length === 0;

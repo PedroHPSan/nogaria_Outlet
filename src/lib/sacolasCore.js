@@ -20,7 +20,7 @@ export function financeiroDaSacola(s, agora = new Date()) {
   const pago = valorRecebido(s);
   const saldo = Math.max(0, r2(total - pago));
   const ef = statusEfetivo(s, agora);
-  const devendo = saldo > 0.004 && (ef === "ABERTA" || !!s.liberada_com_saldo_em);
+  const devendo = saldo > 0.004 && ef !== "DEVOLVIDO" && (ef === "ABERTA" || !!s.liberada_com_saldo_em); // venda devolvida não é dívida
   return { total, pago, saldo, devendo, situacao: pago <= 0 ? "NAO_PAGO" : saldo > 0.004 ? "PARCIAL" : "QUITADO" };
 }
 

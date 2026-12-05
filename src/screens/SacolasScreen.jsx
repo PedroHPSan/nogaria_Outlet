@@ -8,15 +8,17 @@ import { resumoSacolas, resumoDoDia, recebimentosDoDia, porCliente, linkCobranca
 import { promoVencida, pendentesDoErro } from "../lib/campanhasCore";
 import { fmtBRL } from "../lib/model";
 import { reservasDoBot } from "../lib/canais";
-import { usePodeGerirVenda } from "../lib/permissoes";
+import { usePodeGerirVenda, usePodeEstornarVenda } from "../lib/permissoes";
+import { devolverSacola, resumoDevolucao } from "../lib/devolucao";
+import EstornoVendaModal from "../components/EstornoVendaModal";
 import { WA_API_ATIVA, eventoDaSacola, ROTULO_EVENTO, previaEnvio, enviarPelaApi, situacaoEnvios, rotuloEnvio } from "../lib/waEnvio";
 
 const COR = {
   ABERTA: "bg-amber-100 text-amber-700", VENDIDO: "bg-emerald-100 text-emerald-700", ENTREGUE: "bg-sky-100 text-sky-700",
-  CANCELADO: "bg-red-100 text-red-700", EXPIRADO: "bg-gray-200 text-gray-500",
+  CANCELADO: "bg-red-100 text-red-700", EXPIRADO: "bg-gray-200 text-gray-500", DEVOLVIDO: "bg-purple-100 text-purple-700",
 };
-const ROTULO = { ABERTA: "A pagar", VENDIDO: "Pago · a entregar", ENTREGUE: "Entregue", CANCELADO: "Cancelada", EXPIRADO: "Vencida" };
-const FILTROS = [["ABERTA", "A pagar"], ["SALDO", "Com saldo"], ["EXPIRADO", "Vencidas"], ["VENDIDO", "A entregar"], ["ENTREGUE", "Entregues"], ["", "Todas"], ["CLIENTES", "Por cliente"], ["BOT", "Do bot"]];
+const ROTULO = { ABERTA: "A pagar", VENDIDO: "Pago · a entregar", ENTREGUE: "Entregue", CANCELADO: "Cancelada", EXPIRADO: "Vencida", DEVOLVIDO: "Devolvida" };
+const FILTROS = [["ABERTA", "A pagar"], ["SALDO", "Com saldo"], ["EXPIRADO", "Vencidas"], ["VENDIDO", "A entregar"], ["ENTREGUE", "Entregues"], ["DEVOLVIDO", "Devolvidas"], ["", "Todas"], ["CLIENTES", "Por cliente"], ["BOT", "Do bot"]];
 const COR_PARCELA = { PAGA: "text-emerald-700", PARCIAL: "text-amber-700", ABERTA: "text-gray-600", VENCIDA: "text-red-600 font-bold" };
 const diaBR = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
 const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -28,6 +30,9 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
   const [todas, setTodas] = useState(null);
   const [filtro, setFiltro] = useState("ABERTA");
   const gestor = usePodeGerirVenda(); // tirar item / cancelar sacola: só gestor
+  const estornaVenda = usePodeEstornarVenda(); // devolver venda: só a Bárbara
+  const [devolvendo, setDevolvendo] = useState(null); // { sacola, pago } — modal de estorno da venda
+  const [avisoDevolucao, setAvisoDevolucao] = useState(null);
   const [q, setQ] = useState("");
   const [erro, setErro] = useState(null);
   const [ocupado, setOcupado] = useState(null);
@@ -275,6 +280,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
                 {ef === "ABERTA" && f.saldo <= 0.004 && f.pago > 0 && <button disabled={ocup} onClick={() => agir(s, () => concluirBaixa(s, user))} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold">Concluir baixa dos itens</button>}
                 {(ef === "ABERTA" || f.devendo) && f.saldo > 0.004 && <button disabled={ocup} onClick={() => abrirPlano(s, f)} className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold">{parcelas.length ? "Refazer parcelas" : "Combinar parcelas"}</button>}
                 {gestor && ef === "ABERTA" && f.saldo > 0.004 && <button disabled={ocup} onClick={() => window.confirm(`Liberar com saldo em aberto?\n\nOs itens serão baixados como vendidos e ${fmtBRL(f.saldo)} ficam a receber de ${s.cliente_nome || "cliente"}.`) && agir(s, () => liberarComSaldo(s, user))} className="px-3 py-1.5 rounded-lg border border-orange-300 text-orange-700 text-xs font-semibold">Liberar com saldo (fiado)</button>}
+                {estornaVenda && (ef === "VENDIDO" || ef === "ENTREGUE") && <button disabled={ocup} onClick={() => setDevolvendo({ sacola: s, pago: f.pago })} className="px-3 py-1.5 rounded-lg border border-red-300 text-red-700 text-xs font-semibold">Estornar venda</button>}
                 {ef === "VENDIDO" && <button disabled={ocup} onClick={() => agir(s, () => registrarEntrega(s, user))} className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-bold">Marcar entregue</button>}
                 {(ef === "EXPIRADO" || (ef === "ABERTA" && !semPrazo)) && (
                   <span className="flex items-center gap-1">
@@ -296,6 +302,25 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
           );
         })}
       </div>
+      {devolvendo && (
+        <EstornoVendaModal titulo={`Estornar a venda ${devolvendo.sacola.codigo}`}
+          descricao={`Devolve a sacola inteira (${(devolvendo.sacola.itens || []).length} item(ns)) de ${devolvendo.sacola.cliente_nome || "cliente"}.`}
+          entregue={statusEfetivo(devolvendo.sacola) === "ENTREGUE"} pagoAtivo={devolvendo.pago}
+          onFechar={() => setDevolvendo(null)}
+          onConfirmar={async (motivo, recebido) => {
+            const r = await devolverSacola(devolvendo.sacola.id, motivo, recebido);
+            setDevolvendo(null); setAvisoDevolucao(resumoDevolucao(r)); await carregar(); onMudou?.();
+          }} />
+      )}
+      {avisoDevolucao && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3" role="dialog" aria-label="Venda estornada">
+          <div className="bg-white rounded-2xl w-full max-w-md p-4 space-y-3">
+            <p className="font-bold text-gray-900">Venda estornada</p>
+            <p className="text-sm text-gray-700">{avisoDevolucao}</p>
+            <div className="flex justify-end"><button onClick={() => setAvisoDevolucao(null)} className="px-3 py-1.5 rounded-lg bg-gray-900 text-white text-xs font-bold">Ok</button></div>
+          </div>
+        </div>
+      )}
       {estornando && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3" role="dialog" aria-label="Estornar pagamento">
           <div className="bg-white rounded-2xl w-full max-w-md p-4 space-y-3">
