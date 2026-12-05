@@ -21,7 +21,9 @@ export function financeiroDaSacola(s, agora = new Date()) {
   const saldo = Math.max(0, r2(total - pago));
   const ef = statusEfetivo(s, agora);
   const devendo = saldo > 0.004 && ef !== "DEVOLVIDO" && (ef === "ABERTA" || !!s.liberada_com_saldo_em); // venda devolvida não é dívida
-  return { total, pago, saldo, devendo, situacao: pago <= 0 ? "NAO_PAGO" : saldo > 0.004 ? "PARCIAL" : "QUITADO" };
+  // venda concluída que ficou com saldo porque um pagamento foi estornado: o gestor pode lançar o recebimento de novo
+  const relancar = saldo > 0.004 && (ef === "VENDIDO" || ef === "ENTREGUE") && (s.pagamentos || []).some((p) => p.estornado_em);
+  return { total, pago, saldo, devendo, relancar, situacao: pago <= 0 ? "NAO_PAGO" : saldo > 0.004 ? "PARCIAL" : "QUITADO" };
 }
 
 export const taxaLiquida = (valor, taxaPct) => r2(Number(valor) * (1 - (Number(taxaPct) || 0) / 100));

@@ -1316,7 +1316,7 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
         )}
         {devolvendo && (
           <EstornoVendaModal titulo={`Estornar a venda de ${it.sku}`}
-            descricao={`Devolve este item vendido${it.pedido_ref ? ` (pedido ${it.pedido_ref})` : ""}. Se ele foi vendido numa sacola/orçamento, estorne pela tela de sacolas.`}
+            descricao={`Devolve este item vendido${it.pedido_ref ? ` (pedido ${it.pedido_ref})` : ""}. Se foi vendido numa sacola/orçamento, só ele sai de lá e o excedente do pagamento é estornado.`}
             entregue={it.status === "ENTREGUE"} onFechar={() => setDevolvendo(false)} onConfirmar={confirmarDevolucao} />
         )}
         <div className="flex gap-2">

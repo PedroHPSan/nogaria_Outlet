@@ -76,9 +76,9 @@ eq([rel[0].sacolas, rel[0].aPagar, rel[0].pago, rel[0].aEntregar], [2, 100, 70, 
 console.log("pagamento parcial e saldo");
 const pg = (valor, extra = {}) => ({ valor, forma: "Pix", recebido_em: "2026-10-28T13:00:00Z", ...extra });
 const parcial = sac({ itens: [{ sku: "A", preco: 200 }], pagamentos: [pg(80), pg(20, { estornado_em: "2026-10-28T14:00:00Z", estorno_motivo: "erro" })] });
-eq(financeiroDaSacola(parcial, agora), { total: 200, pago: 80, saldo: 120, devendo: true, situacao: "PARCIAL" }, "estornado não conta; saldo = total − recebido");
+eq(financeiroDaSacola(parcial, agora), { total: 200, pago: 80, saldo: 120, devendo: true, relancar: false, situacao: "PARCIAL" }, "estornado não conta; saldo = total − recebido");
 eq(financeiroDaSacola(sac({ pagamentos: [] }), agora).situacao, "NAO_PAGO", "sem pagamento = não pago");
-eq(financeiroDaSacola(sac({ pagamentos: [pg(100)] }), agora), { total: 100, pago: 100, saldo: 0, devendo: false, situacao: "QUITADO" }, "quitado");
+eq(financeiroDaSacola(sac({ pagamentos: [pg(100)] }), agora), { total: 100, pago: 100, saldo: 0, devendo: false, relancar: false, situacao: "QUITADO" }, "quitado");
 eq(financeiroDaSacola(sac({ status: "VENDIDO", valor_pago: 40 }), agora).devendo, false, "sacola antiga com valor menor, sem liberação, não vira dívida");
 eq(financeiroDaSacola(sac({ status: "VENDIDO", liberada_com_saldo_em: "2026-10-28T10:00:00Z", pagamentos: [pg(40)] }), agora).saldo, 60, "fiado: saldo segue em aberto após a baixa");
 eq(resumoSacolas([parcial], agora).aReceber, 120, "a receber usa o saldo, não o total");

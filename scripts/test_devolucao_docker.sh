@@ -36,4 +36,11 @@ OUT=$($PSQL -A -t -F' | ' < scripts/sql/test_devolucao_venda.sql 2>&1)
 echo "$OUT"
 echo "$OUT" | grep -qE "^FAIL|ERROR" && { echo "HÁ FALHAS"; exit 1; }
 echo "$OUT" | grep -q "^PASS" || { echo "nenhum PASS (teste não executou)"; exit 1; }
-echo "OK: migration de devolução de venda validada"
+MIG2=supabase/migrations/20261205120000_devolucao_item_sacola.sql
+$PSQL < $MIG2 || { echo "FALHA ao aplicar $MIG2"; exit 1; }
+$PSQL < $MIG2 || { echo "FALHA: $MIG2 não é idempotente (2ª aplicação)"; exit 1; }
+OUT2=$($PSQL -A -t -F' | ' < scripts/sql/test_devolucao_item_sacola.sql 2>&1)
+echo "$OUT2"
+echo "$OUT2" | grep -qE "^FAIL|ERROR" && { echo "HÁ FALHAS (devolução parcial)"; exit 1; }
+echo "$OUT2" | grep -q "^PASS" || { echo "nenhum PASS na devolução parcial (teste não executou)"; exit 1; }
+echo "OK: migrations de devolução de venda (completa e parcial) validadas"

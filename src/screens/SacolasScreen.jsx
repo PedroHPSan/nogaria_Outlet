@@ -9,7 +9,7 @@ import { promoVencida, pendentesDoErro } from "../lib/campanhasCore";
 import { fmtBRL } from "../lib/model";
 import { reservasDoBot } from "../lib/canais";
 import { usePodeGerirVenda, usePodeEstornarVenda } from "../lib/permissoes";
-import { devolverSacola, resumoDevolucao } from "../lib/devolucao";
+import { devolverSacola, devolverItemDaSacola, resumoDevolucao, previaDevolucaoItem } from "../lib/devolucao";
 import EstornoVendaModal from "../components/EstornoVendaModal";
 import { WA_API_ATIVA, eventoDaSacola, ROTULO_EVENTO, previaEnvio, enviarPelaApi, situacaoEnvios, rotuloEnvio } from "../lib/waEnvio";
 
@@ -31,7 +31,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
   const [filtro, setFiltro] = useState("ABERTA");
   const gestor = usePodeGerirVenda(); // tirar item / cancelar sacola: só gestor
   const estornaVenda = usePodeEstornarVenda(); // devolver venda: só a Bárbara
-  const [devolvendo, setDevolvendo] = useState(null); // { sacola, pago } — modal de estorno da venda
+  const [devolvendo, setDevolvendo] = useState(null); // { sacola, pago, sku? } — modal de estorno (sacola inteira ou um item)
   const [avisoDevolucao, setAvisoDevolucao] = useState(null);
   const [q, setQ] = useState("");
   const [erro, setErro] = useState(null);
@@ -194,6 +194,11 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
                       {promoVencida(i) && ef === "ABERTA" && <span className="ml-1 text-[10px] font-bold text-amber-700">promo encerrada: decidir no pagamento</span>}
                     </span>
                     <span className="ml-auto whitespace-nowrap">{Number(i.preco_cheio) > Number(i.preco) && <span className="line-through text-gray-400 mr-1">{fmtBRL(i.preco_cheio)}</span>}{fmtBRL(i.preco)}</span>
+                    {estornaVenda && (ef === "VENDIDO" || ef === "ENTREGUE") && (
+                      <button disabled={ocup} aria-label={`Devolver ${i.sku}`} title="Devolver só este item (estorno)" onClick={() => setDevolvendo({ sacola: s, pago: f.pago, sku: i.sku })}>
+                        <Undo2 className="w-3.5 h-3.5 text-red-400" />
+                      </button>
+                    )}
                     {gestor && (ef === "ABERTA" || ef === "EXPIRADO") && (
                       <button disabled={ocup} aria-label={`Tirar ${i.sku}`} onClick={() => window.confirm(`Tirar ${i.sku} da sacola e liberar o item?`) && agir(s, () => tirarDaSacola(s, i.sku))}>
                         <X className="w-3.5 h-3.5 text-gray-400" />
@@ -203,7 +208,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
                 ))}
               </ul>
 
-              {(f.pago > 0 || f.devendo) && (
+              {(f.pago > 0 || f.devendo || f.relancar) && (
                 <div className="rounded-lg bg-gray-50 border border-gray-200 p-2 space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-emerald-700 font-bold">Recebido {fmtBRL(f.pago)}</span>
@@ -276,7 +281,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
                   <button disabled={ocup} onClick={() => setPrevia({ sacola: s, evento: eventoDaSacola(ef) })} className="px-3 py-1.5 rounded-lg border border-emerald-300 text-emerald-700 text-xs font-semibold">Enviar pela API · {ROTULO_EVENTO[eventoDaSacola(ef)]}</button>
                 )}
                 {wa && <a href={wa} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold flex items-center gap-1"><MessageCircle className="w-3.5 h-3.5 text-emerald-600" /> Cobrar</a>}
-                {(ef === "ABERTA" || f.devendo) && f.saldo > 0.004 && pagando?.id !== s.id && <button disabled={ocup} onClick={() => abrirPagamento(s, f)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">{f.pago > 0 ? "Registrar outro pagamento" : "Registrar pagamento"}</button>}
+                {(ef === "ABERTA" || f.devendo || (gestor && f.relancar)) && f.saldo > 0.004 && pagando?.id !== s.id && <button disabled={ocup} onClick={() => abrirPagamento(s, f)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">{f.pago > 0 ? "Registrar outro pagamento" : "Registrar pagamento"}</button>}
                 {ef === "ABERTA" && f.saldo <= 0.004 && f.pago > 0 && <button disabled={ocup} onClick={() => agir(s, () => concluirBaixa(s, user))} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold">Concluir baixa dos itens</button>}
                 {(ef === "ABERTA" || f.devendo) && f.saldo > 0.004 && <button disabled={ocup} onClick={() => abrirPlano(s, f)} className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold">{parcelas.length ? "Refazer parcelas" : "Combinar parcelas"}</button>}
                 {gestor && ef === "ABERTA" && f.saldo > 0.004 && <button disabled={ocup} onClick={() => window.confirm(`Liberar com saldo em aberto?\n\nOs itens serão baixados como vendidos e ${fmtBRL(f.saldo)} ficam a receber de ${s.cliente_nome || "cliente"}.`) && agir(s, () => liberarComSaldo(s, user))} className="px-3 py-1.5 rounded-lg border border-orange-300 text-orange-700 text-xs font-semibold">Liberar com saldo (fiado)</button>}
@@ -302,7 +307,22 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
           );
         })}
       </div>
-      {devolvendo && (
+      {devolvendo?.sku && (() => {
+        const pv = previaDevolucaoItem(devolvendo.sacola, devolvendo.sku, devolvendo.pago);
+        return (
+          <EstornoVendaModal titulo={`Devolver ${devolvendo.sku} da sacola ${devolvendo.sacola.codigo}`}
+            descricao={`Só este item sai da sacola de ${devolvendo.sacola.cliente_nome || "cliente"}. Novo total: ${fmtBRL(pv.novoTotal)}.`
+              + (pv.reembolso > 0 ? ` Recebido ${fmtBRL(devolvendo.pago)}: ${fmtBRL(pv.reembolso)} serão estornados do pagamento e devolvidos ao cliente.` : "")
+              + (pv.ultimo ? " É o último item: a sacola fica como devolvida." : "")}
+            entregue={statusEfetivo(devolvendo.sacola) === "ENTREGUE"}
+            onFechar={() => setDevolvendo(null)}
+            onConfirmar={async (motivo, recebido) => {
+              const r = await devolverItemDaSacola(devolvendo.sacola.id, devolvendo.sku, motivo, recebido);
+              setDevolvendo(null); setAvisoDevolucao(resumoDevolucao(r)); await carregar(); onMudou?.();
+            }} />
+        );
+      })()}
+      {devolvendo && !devolvendo.sku && (
         <EstornoVendaModal titulo={`Estornar a venda ${devolvendo.sacola.codigo}`}
           descricao={`Devolve a sacola inteira (${(devolvendo.sacola.itens || []).length} item(ns)) de ${devolvendo.sacola.cliente_nome || "cliente"}.`}
           entregue={statusEfetivo(devolvendo.sacola) === "ENTREGUE"} pagoAtivo={devolvendo.pago}
