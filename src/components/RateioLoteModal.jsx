@@ -7,6 +7,7 @@ import { calcularLote, salvarPesoRateio, fecharRateio, reabrirRateio, temPesoRat
 import { precificarV2, custoMaximoLance, canalV2 } from "../lib/motorPreco";
 import { STATUS_V2 } from "./pricing/statusV2";
 import { fmtBRL } from "../lib/model";
+import { usePodeGerirVenda, MSG_SO_GESTOR_CADASTRO } from "../lib/permissoes";
 
 const PESOS = [0.25, 0.5, 1, 2, 4];
 const pct = (v) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
@@ -21,6 +22,7 @@ export default function RateioLoteModal({ lote, params, user, onClose, onAlterad
   const [kGrupo, setKGrupo] = useState(1);
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState(null);
+  const gestor = usePodeGerirVenda(); // fechar/reabrir o rateio altera o lote: só gestor
 
   const carregar = (force = false) => calcularLote(lote, params, { force }).then((c) => { setCalc(c); setPend({}); setPrev(null); })
     .catch((e) => setErro(e.message || "Falha ao calcular o rateio"));
@@ -163,7 +165,7 @@ export default function RateioLoteModal({ lote, params, user, onClose, onAlterad
               </div>
             )}
             <div className="flex items-center gap-2">
-              <button onClick={alternarFechamento} disabled={salvando || !c || nPend > 0}
+              <button onClick={alternarFechamento} disabled={!gestor || salvando || !c || nPend > 0} title={gestor ? undefined : MSG_SO_GESTOR_CADASTRO}
                 className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold border border-gray-300 text-gray-700 disabled:opacity-40">
                 {calc.fechado ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />} {calc.fechado ? "Reabrir rateio" : "Fechar rateio (congelar)"}
               </button>

@@ -5,6 +5,7 @@ import { lazySeguro } from "../lib/lazySeguro";
 const ConectarWhatsAppScreen = lazySeguro(() => import("./ConectarWhatsAppScreen"));
 import { painelCatalogo, catalogoDiversos, jobsComProblema, reenfileirarJob, listarCanais, definirCanalAtivo, alertasAbertos, CANAL_ROTULO } from "../lib/canais";
 import { fmtBrasilia } from "../lib/filaPublicacao";
+import { usePodeGerirVenda } from "../lib/permissoes";
 
 const BLOQUEIOS = [["sem_preco", "Sem preço"], ["sem_categoria", "Sem categoria"], ["sem_estado", "Sem estado"], ["sem_foto", "Sem foto"], ["reservado", "Reservadas"]];
 const N = (v) => Number(v ?? 0).toLocaleString("pt-BR");
@@ -17,6 +18,7 @@ export default function PainelCanaisScreen({ onClose, user }) {
   const [diversos, setDiversos] = useState([]);
   const [conectarWa, setConectarWa] = useState(false);
   const [erro, setErro] = useState(null);
+  const gestor = usePodeGerirVenda();
   const carregar = useCallback(async () => {
     try { setErro(null); const [a, b, c, d, e] = await Promise.all([painelCatalogo(), jobsComProblema(), listarCanais(), alertasAbertos(), catalogoDiversos()]); setP(a); setJobs(b); setCanais(c); setAlertas(d); setDiversos(e || []); } catch (e) { setErro(e.message || String(e)); }
   }, []);
@@ -86,7 +88,7 @@ export default function PainelCanaisScreen({ onClose, user }) {
             <div key={c.codigo} className="flex items-center gap-2 text-xs">
               <span className="font-semibold text-gray-800">{CANAL_ROTULO[c.codigo] || c.nome}</span>
               <span className={c.ativo ? "text-emerald-700" : "text-red-600"}>{c.ativo ? "Ativo" : "Desativado"}</span>
-              <button onClick={() => alternarCanal(c)} className="ml-auto px-2 py-0.5 rounded border border-gray-300 font-semibold">{c.ativo ? "Desativar" : "Ativar"}</button>
+              {gestor && <button onClick={() => alternarCanal(c)} className="ml-auto px-2 py-0.5 rounded border border-gray-300 font-semibold">{c.ativo ? "Desativar" : "Ativar"}</button>}
             </div>
           ))}
         </div>

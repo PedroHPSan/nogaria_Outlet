@@ -4,11 +4,13 @@ import React, { useEffect, useState } from "react";
 import { X, Loader2 } from "lucide-react";
 import { carregarEmpresaConfig, salvarEmpresaConfig } from "../lib/empresaConfig";
 import { CHAVES_CONTATO } from "../lib/empresaConfigCore";
+import { usePodeGerirVenda, MSG_SO_GESTOR_CADASTRO } from "../lib/permissoes";
 
 export default function EmpresaContatoModal({ user, onClose, onSalvo }) {
   const [valores, setValores] = useState(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState(null);
+  const gestor = usePodeGerirVenda();
 
   useEffect(() => { carregarEmpresaConfig().then(setValores); }, []);
 
@@ -32,12 +34,13 @@ export default function EmpresaContatoModal({ user, onClose, onSalvo }) {
             {CHAVES_CONTATO.map((c) => (
               <label key={c.chave} className="block text-xs font-semibold text-gray-600">
                 {c.rotulo}
-                <input value={valores[c.chave] || ""} onChange={(e) => setValores({ ...valores, [c.chave]: e.target.value })} placeholder={c.placeholder}
+                <input value={valores[c.chave] || ""} readOnly={!gestor} onChange={(e) => setValores({ ...valores, [c.chave]: e.target.value })} placeholder={c.placeholder}
                   className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal focus:outline-none focus:ring-2 focus:ring-orange-500" />
               </label>
             ))}
             {erro && <p className="text-xs text-red-600">{erro}</p>}
-            <button onClick={salvar} disabled={salvando} className="w-full rounded-xl py-3 font-bold bg-orange-500 text-white disabled:bg-gray-300">
+            {!gestor && <p className="text-xs text-gray-500">{MSG_SO_GESTOR_CADASTRO}</p>}
+            <button onClick={salvar} disabled={salvando || !gestor} className="w-full rounded-xl py-3 font-bold bg-orange-500 text-white disabled:bg-gray-300">
               {salvando ? "Salvando…" : "Salvar contatos"}
             </button>
           </>

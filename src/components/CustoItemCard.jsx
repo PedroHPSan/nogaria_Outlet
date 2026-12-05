@@ -5,6 +5,7 @@ import { Coins, Loader2 } from "lucide-react";
 import { analisarItens, carregarLotes } from "../lib/motorPrecoDb";
 import { salvarCustoItem, emTexto } from "../lib/custeio";
 import { loteSemCusto } from "../lib/custoLote";
+import { usePodeGerirVenda, MSG_SO_GESTOR_CADASTRO } from "../lib/permissoes";
 import { lucroEm } from "../lib/motorPreco";
 import { fmtBRL } from "../lib/model";
 
@@ -18,6 +19,7 @@ export default function CustoItemCard({ item, params }) {
   const [lote, setLote] = useState(undefined); // linha do lote (para saber se ele já tem custo)
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState(null);
+  const gestor = usePodeGerirVenda();
   const chave = `${item.sku}|${item.lote}|${custoLocal}|${item.canal_principal}|${item.peso_real_kg ?? item.peso_kg}|${rev}`;
 
   useEffect(() => {
@@ -38,6 +40,9 @@ export default function CustoItemCard({ item, params }) {
 
   if (r === undefined) return <div className="bg-white rounded-2xl border border-gray-200 px-4 py-4 mb-4 shadow-sm"><Loader2 className="w-4 h-4 animate-spin text-gray-400" /></div>;
   if (r === null) return null;
+
+  // Lote ainda não "por peça": salvar converte o cadastro do lote, o que só gestor faz.
+  const soGestor = !gestor && !!lote && lote.custo_origem !== "composto";
 
   const direto = custoLocal != null && custoLocal !== "";
   // Lote sem custo cadastrado pode chegar aqui só com o frete estimado: custo alocado zero = sem custo.
@@ -84,8 +89,8 @@ export default function CustoItemCard({ item, params }) {
           <p className="text-xs font-bold text-gray-700">Custo desta peça (R$)</p>
           <div className="flex gap-2">
             <input inputMode="decimal" value={txt} onChange={(e) => { setTxt(e.target.value); setMsg(null); }} placeholder={lote?.custo_origem === "composto" ? "0,00" : "custo da peça"}
-              className="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-base" aria-label="Custo desta peça" />
-            <button disabled={salvando || !txt.trim()} onClick={async () => {
+              className="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-base" aria-label="Custo desta peça" disabled={soGestor} />
+            <button disabled={soGestor || salvando || !txt.trim()} onClick={async () => {
               if (lote && loteSemCusto(lote) && !window.confirm(`O lote ${lote.lote} ainda não tem custo. Ao salvar, ele passa a ser "por peça" (o custo do lote = soma do custo de cada peça). Continuar?`)) return;
               setSalvando(true); setMsg(null);
               try {
@@ -96,6 +101,7 @@ export default function CustoItemCard({ item, params }) {
               finally { setSalvando(false); }
             }} className="px-4 rounded-lg bg-emerald-600 text-white text-sm font-bold disabled:opacity-50">{salvando ? "…" : "Salvar"}</button>
           </div>
+          {soGestor && <p className="text-xs text-gray-500">{MSG_SO_GESTOR_CADASTRO}</p>}
           {msg && <p className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.t}</p>}
         </div>
       )}
