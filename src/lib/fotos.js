@@ -77,7 +77,8 @@ export async function definirFotoPrincipal(sku, fotoId) {
 
 // Marca o item como fotografado (foto_feita = true) sem mexer no status.
 export async function marcarFotoFeita(sku) {
-  await supabase.from("itens").update({ foto_feita: true }).eq("sku", sku);
+  const { error } = await supabase.from("itens").update({ foto_feita: true }).eq("sku", sku);
+  if (error) throw error;
 }
 
 // Replica as fotos de um item para outro (usado ao desmembrar em várias unidades).
@@ -101,6 +102,10 @@ export async function copiarFotos(skuOrigem, skuDestino) {
     if (ie) { await supabase.storage.from(BUCKET).remove([novoPath]); continue; } // evita órfão
     n++;
   }
-  if (n) await supabase.from("itens").update({ foto_feita: true }).eq("sku", skuDestino);
+  // As fotos já foram copiadas: falhar na marcação não pode zerar a contagem devolvida.
+  if (n) {
+    try { await marcarFotoFeita(skuDestino); }
+    catch (e) { console.error("fotos: item não marcado como fotografado", skuDestino, e); }
+  }
   return n;
 }

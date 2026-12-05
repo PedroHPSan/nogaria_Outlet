@@ -152,9 +152,14 @@ export default function ItemsScreen({ lotes, initialFilter, onOpen, refreshKey, 
         const nova = await enviarFoto(sku, files[i], base + i);
         if (!primeira) primeira = nova.url;
       }
-      await marcarFotoFeita(sku);
       setFotos((prev) => (prev[sku] ? prev : { ...prev, [sku]: primeira }));
-      setItens((arr) => arr.map((it) => (it.sku === sku ? { ...it, foto_feita: true } : it)));
+      try {
+        await marcarFotoFeita(sku);
+        setItens((arr) => arr.map((it) => (it.sku === sku ? { ...it, foto_feita: true } : it)));
+      } catch (e) {
+        console.error("itens: marcar como fotografado", sku, e);
+        alert("A foto foi salva, mas o item não foi marcado como fotografado.");
+      }
     } catch (err) {
       alert("Falha ao enviar a foto. Tente novamente.");
     } finally {
