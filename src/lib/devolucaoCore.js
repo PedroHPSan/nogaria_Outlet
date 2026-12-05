@@ -1,5 +1,6 @@
 // Parte pura (sem Supabase) do estorno de venda, testável em Node.
 import { totais } from "./orcamentosCore.js";
+import { valorRecebido } from "./sacolasCore.js";
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -10,6 +11,15 @@ export function previaDevolucaoItem(sacola, sku, pagoAtivo) {
   const restantes = (sacola?.itens || []).filter((i) => i.sku !== sku);
   const novoTotal = totais(restantes, sacola?.desconto_pct).total;
   return { novoTotal, reembolso: Math.max(0, r2((Number(pagoAtivo) || 0) - novoTotal)), ultimo: restantes.length === 0 };
+}
+
+// Descrição do modal ao devolver um item de sacola (tela de Sacolas e tela do item). `sacola` vem com `pagamentos`.
+export function descricaoDevolucaoItem(sacola, sku) {
+  const pago = valorRecebido(sacola);
+  const pv = previaDevolucaoItem(sacola, sku, pago);
+  return `Só este item sai da sacola ${sacola.codigo} de ${sacola.cliente_nome || "cliente"}. Novo total: ${brl(pv.novoTotal)}.`
+    + (pv.reembolso > 0 ? ` Recebido ${brl(pago)}: ${brl(pv.reembolso)} serão estornados do pagamento e devolvidos ao cliente.` : "")
+    + (pv.ultimo ? " É o último item: a sacola fica como devolvida." : "");
 }
 
 // Texto pt-BR do resultado. WhatsApp: o catálogo repõe a peça sozinho (job catalogo.repor + feed). Amazon fica pausada e

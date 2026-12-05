@@ -1,7 +1,7 @@
 // Estorno de venda: parte pura (resumo pt-BR, status DEVOLVIDO). A regra de verdade (só a Bárbara) é testada no banco:
 // scripts/test_devolucao_docker.sh. Rode: npm run test:devolucao
 import assert from "node:assert/strict";
-import { resumoDevolucao, previaDevolucaoItem } from "../src/lib/devolucaoCore.js";
+import { resumoDevolucao, previaDevolucaoItem, descricaoDevolucaoItem } from "../src/lib/devolucaoCore.js";
 import { podeTransitar, terminal, STATUS_ORC } from "../src/lib/orcamentosCore.js";
 import { financeiroDaSacola } from "../src/lib/sacolasCore.js";
 
@@ -40,5 +40,11 @@ eq(financeiroDaSacola(ent).relancar, true, "entregue com pagamento estornado e s
 eq(financeiroDaSacola({ ...ent, pagamentos: [] }).relancar, false, "entregue sem estorno (pago por fora): não vira cobrança");
 eq(financeiroDaSacola({ ...ent, pagamentos: [...ent.pagamentos, { valor: 100 }] }).relancar, false, "quitada de novo: nada a relançar");
 eq(financeiroDaSacola({ ...ent, status: "DEVOLVIDO" }).relancar, false, "devolvida: nada a relançar");
+
+// descrição do modal: usada na tela de Sacolas e na tela do item
+const sd = { ...sp, codigo: "S9", cliente_nome: "Ana", pagamentos: [{ valor: 180 }, { valor: 40, estornado_em: "2026-12-01T00:00:00Z" }] };
+const d = descricaoDevolucaoItem(sd, "B").replace(/\s/g, " ");
+eq(d.includes("sacola S9 de Ana") && d.includes("Novo total: R$ 130,00") && d.includes("Recebido R$ 180,00: R$ 50,00 serão estornados"), true, "descrição: novo total e estorno, ignorando pagamento já estornado");
+eq(descricaoDevolucaoItem({ ...sd, pagamentos: [] }, "B").includes("estornados"), false, "descrição: sem recebimento não fala em estorno");
 
 console.log(`${n} asserções OK`);

@@ -9,7 +9,7 @@ import { promoVencida, pendentesDoErro } from "../lib/campanhasCore";
 import { fmtBRL } from "../lib/model";
 import { reservasDoBot } from "../lib/canais";
 import { usePodeGerirVenda, usePodeEstornarVenda } from "../lib/permissoes";
-import { devolverSacola, devolverItemDaSacola, resumoDevolucao, previaDevolucaoItem } from "../lib/devolucao";
+import { devolverSacola, devolverItemDaSacola, resumoDevolucao, descricaoDevolucaoItem } from "../lib/devolucao";
 import EstornoVendaModal from "../components/EstornoVendaModal";
 import { WA_API_ATIVA, eventoDaSacola, ROTULO_EVENTO, previaEnvio, enviarPelaApi, situacaoEnvios, rotuloEnvio } from "../lib/waEnvio";
 
@@ -307,21 +307,16 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
           );
         })}
       </div>
-      {devolvendo?.sku && (() => {
-        const pv = previaDevolucaoItem(devolvendo.sacola, devolvendo.sku, devolvendo.pago);
-        return (
-          <EstornoVendaModal titulo={`Devolver ${devolvendo.sku} da sacola ${devolvendo.sacola.codigo}`}
-            descricao={`Só este item sai da sacola de ${devolvendo.sacola.cliente_nome || "cliente"}. Novo total: ${fmtBRL(pv.novoTotal)}.`
-              + (pv.reembolso > 0 ? ` Recebido ${fmtBRL(devolvendo.pago)}: ${fmtBRL(pv.reembolso)} serão estornados do pagamento e devolvidos ao cliente.` : "")
-              + (pv.ultimo ? " É o último item: a sacola fica como devolvida." : "")}
-            entregue={statusEfetivo(devolvendo.sacola) === "ENTREGUE"}
-            onFechar={() => setDevolvendo(null)}
-            onConfirmar={async (motivo, recebido) => {
-              const r = await devolverItemDaSacola(devolvendo.sacola.id, devolvendo.sku, motivo, recebido);
-              setDevolvendo(null); setAvisoDevolucao(resumoDevolucao(r)); await carregar(); onMudou?.();
-            }} />
-        );
-      })()}
+      {devolvendo?.sku && (
+        <EstornoVendaModal titulo={`Devolver ${devolvendo.sku} da sacola ${devolvendo.sacola.codigo}`}
+          descricao={descricaoDevolucaoItem(devolvendo.sacola, devolvendo.sku)}
+          entregue={statusEfetivo(devolvendo.sacola) === "ENTREGUE"}
+          onFechar={() => setDevolvendo(null)}
+          onConfirmar={async (motivo, recebido) => {
+            const r = await devolverItemDaSacola(devolvendo.sacola.id, devolvendo.sku, motivo, recebido);
+            setDevolvendo(null); setAvisoDevolucao(resumoDevolucao(r)); await carregar(); onMudou?.();
+          }} />
+      )}
       {devolvendo && !devolvendo.sku && (
         <EstornoVendaModal titulo={`Estornar a venda ${devolvendo.sacola.codigo}`}
           descricao={`Devolve a sacola inteira (${(devolvendo.sacola.itens || []).length} item(ns)) de ${devolvendo.sacola.cliente_nome || "cliente"}.`}
