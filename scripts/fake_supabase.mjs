@@ -1,6 +1,6 @@
 // Cliente Supabase falso para testar, no Node, como as libs de src/lib tratam `{ error }`.
 // Importe este módulo ANTES de importar (dinamicamente) a lib testada.
-import { registerHooks } from "node:module";
+import { register } from "node:module";
 
 export const chamadas = [];
 let responder = () => ({ data: null, error: null });
@@ -25,11 +25,5 @@ globalThis.__supabaseFalso = {
   storage: { from: () => ({ upload: arquivo("upload"), remove: arquivo("remove"), createSignedUrl: arquivo("assinar") }) },
 };
 
-registerHooks({
-  resolve(spec, ctx, next) {
-    if (spec === "./supabase") return { url: "data:text/javascript,export const supabase = globalThis.__supabaseFalso;", shortCircuit: true };
-    // o Vite aceita import relativo sem extensão; o Node não
-    if (spec.startsWith("./") && !/\.m?js$/.test(spec) && ctx.parentURL?.includes("/src/lib/")) return next(`${spec}.js`, ctx);
-    return next(spec, ctx);
-  },
-});
+// register (e não registerHooks) porque o CI roda Node 20.
+register("./fake_supabase_loader.mjs", import.meta.url);
