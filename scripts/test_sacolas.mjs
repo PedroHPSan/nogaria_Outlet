@@ -1,7 +1,7 @@
 // Teste das regras puras da sacola de WhatsApp (sacolasCore + transições). Rode: npm run test:sacolas
 import assert from "node:assert/strict";
 import { podeTransitar, statusEfetivo, prazoSacola } from "../src/lib/orcamentosCore.js";
-import { PRAZOS_RENOVACAO, rotuloPrazo, mesmoCliente, sacolaAbertaDe, adicionarItem, removerItem, resumoSacolas, mensagemCobranca, linkCobranca, resumoDoDia, porCliente, financeiroDaSacola, situacaoParcelas, proximaParcela, gerarPlano, taxaLiquida, recebimentosDoDia, FORMAS_PAGAMENTO } from "../src/lib/sacolasCore.js";
+import { PRAZOS_RENOVACAO, rotuloPrazo, mesmoCliente, sacolaAbertaDe, adicionarItem, removerItem, resumoSacolas, mensagemCobranca, linkCobranca, resumoDoDia, porCliente, financeiroDaSacola, previaMover, destinosPara, situacaoParcelas, proximaParcela, gerarPlano, taxaLiquida, recebimentosDoDia, FORMAS_PAGAMENTO } from "../src/lib/sacolasCore.js";
 
 const ok = (c, msg) => { assert.ok(c, msg); console.log(`  ok  ${msg}`); };
 const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); console.log(`  ok  ${msg}`); };
@@ -109,3 +109,18 @@ const rec = recebimentosDoDia([
   sac({ origem: "orcamento", pagamentos: [pg(500)] }),
 ], new Date("2026-10-28T15:00:00Z"));
 eq(rec, { n: 2, total: 80, liquido: 78.8, porForma: { Pix: 50, Crédito: 30 } }, "recebido hoje por forma, só ativos, com líquido");
+
+console.log("mover item entre sacolas");
+const mo = sac({ id: "1", cliente_nome: "Ana", itens: [{ sku: "A", preco: 100 }, { sku: "B", preco: 50 }] });
+const md = sac({ id: "2", cliente_nome: "ana ", itens: [{ sku: "C", preco: 100 }], desconto_pct: 10 });
+eq(previaMover(mo, "B", md, agora), { ok: true, motivo: null, totalOrigem: 100, totalDestino: 135, cancelaOrigem: false }, "totais com o desconto do destino");
+eq(previaMover(mo, "B", null, agora).totalDestino, 50, "sacola nova herda o desconto da origem");
+ok(/Estorne/.test(previaMover({ ...mo, valor_pago: 120 }, "B", md, agora).motivo), "pago acima do novo total: bloqueia");
+ok(previaMover({ ...mo, valor_pago: 100 }, "B", md, agora).ok, "pago igual ao novo total: permite");
+ok(/único item/.test(previaMover(md, "C", null, agora).motivo), "único item não vira sacola nova");
+ok(previaMover(md, "C", mo, agora).cancelaOrigem, "mover o último item cancela a origem");
+ok(!previaMover(mo, "B", { ...md, status: "VENDIDO" }, agora).ok, "destino vendido: bloqueia");
+ok(!previaMover(mo, "B", { ...md, validade: "2026-10-27T00:00:00Z" }, agora).ok, "destino vencido: bloqueia");
+ok(!previaMover(mo, "Z", md, agora).ok, "item que não está na origem: bloqueia");
+const dp = destinosPara([mo, md, sac({ id: "3", cliente_nome: "Bia" }), sac({ id: "4", cliente_nome: "Ana", status: "ENTREGUE" })], mo, agora);
+eq([dp.doCliente.map((s) => s.id), dp.outras.map((s) => s.id)], [["2"], ["3"]], "destinos: mesmo cliente à parte, só abertas, sem a origem");

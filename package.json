@@ -43,6 +43,7 @@
     "test:statusrpc": "node scripts/test_status_via_rpc.mjs",
     "test:devolucao": "node scripts/test_devolucao.mjs",
     "test:devolucaodocker": "bash scripts/test_devolucao_docker.sh",
+    "test:moveritemdocker": "bash scripts/test_mover_item_docker.sh",
     "test:omnidocker": "bash scripts/test_omni_docker.sh",
     "test": "npm run test:pricing && npm run test:categoria && npm run test:preflight && npm run test:precoview && npm run test:catalogo && npm run test:anuncio && npm run test:caixas && npm run test:catalogar && npm run test:iaanalise && npm run test:catalogoimagens && npm run test:catalogopublico && npm run test:fotoinput && npm run test:estoque && npm run test:fotoprincipal && npm run test:salas && npm run test:selecao && npm run test:xlsx && npm run test:planilha && npm run test:precorapido && npm run test:orcamentos && npm run test:divulgacao && npm run test:catalogopdf && npm run test:motorpreco && npm run test:motorprecodb && npm run test:oferta && npm run test:sacolas && npm run test:campanhas && npm run test:custeio && npm run test:statusrpc && npm run test:devolucao",
     "predev": "node scripts/copiar_modelo_fundo.mjs",
@@ -59,6 +60,7 @@
     "prepare": "bash scripts/install-git-hooks.sh 2>/dev/null || true"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "@imgly/background-removal": "^1.7.0",

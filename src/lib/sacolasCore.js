@@ -123,6 +123,31 @@ export function mensagemCobranca(sacola) {
   ].filter((l) => l != null).join("\n");
 }
 
+// ── Mover item entre sacolas ──────────────────────────────────────────────────────────────────────────
+// Prévia da mesma regra da RPC sacola_mover_item (a trava é no banco). `destino` nulo = sacola nova.
+export function previaMover(origem, sku, destino = null, agora = new Date()) {
+  const item = (origem.itens || []).find((i) => i.sku === sku);
+  const restantes = removerItem(origem.itens, sku);
+  const totalOrigem = totais(restantes, origem.desconto_pct).total;
+  const totalDestino = item ? totais([...(destino?.itens || []), item], (destino || origem).desconto_pct).total : 0;
+  const pago = valorRecebido(origem);
+  let motivo = null;
+  if (!item) motivo = "O item não está mais na sacola.";
+  else if (statusEfetivo(origem, agora) !== "ABERTA" || (destino && statusEfetivo(destino, agora) !== "ABERTA")) motivo = "Só entre sacolas a pagar e dentro do prazo.";
+  else if (destino?.id === origem.id) motivo = "É a própria sacola.";
+  else if ((destino?.itens || []).some((i) => i.sku === sku)) motivo = "O item já está nessa sacola.";
+  else if (!destino && !restantes.length) motivo = "É o único item: não há o que separar.";
+  else if (pago > totalOrigem + 0.004) motivo = `Já foram recebidos ${brl(pago)}, mais que o novo total (${brl(totalOrigem)}). Estorne o excedente antes de mover.`;
+  return { ok: !motivo, motivo, totalOrigem, totalDestino, cancelaOrigem: !restantes.length };
+}
+
+// Sacolas que podem receber um item de `origem`: as do mesmo cliente primeiro, o resto à parte.
+export function destinosPara(sacolas, origem, agora = new Date()) {
+  const abertas = (sacolas || []).filter((s) => s.origem === "whatsapp" && s.id !== origem.id && statusEfetivo(s, agora) === "ABERTA");
+  const cliente = { nome: origem.cliente_nome, whatsapp: origem.cliente_whatsapp };
+  return { doCliente: abertas.filter((s) => mesmoCliente(s, cliente)), outras: abertas.filter((s) => !mesmoCliente(s, cliente)) };
+}
+
 // Totais da sacola com a decisão pós-campanha: `promo` mantém os preços; `cheio` troca os itens pendentes pelo preço cheio ATUAL.
 export function totaisComDecisao(itens, descontoPct, pendentes) {
   const atual = new Map((pendentes || []).map((p) => [p.sku, Number(p.preco_cheio_atual)]));
