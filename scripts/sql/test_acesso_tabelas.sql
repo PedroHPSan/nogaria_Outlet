@@ -46,8 +46,18 @@ do $$ declare t text; m text; begin
   insert into res values ('operador não apaga evento', m like '%alteram ou apagam eventos%', m);
   m := null; begin update eventos set sku = 'T-V' where sku = 'T-R'; exception when others then m := sqlerrm; end;
   insert into res values ('operador não move histórico de item que existe', m like '%alteram ou apagam eventos%', m);
-  m := null; begin update itens set sku = 'T-R2' where sku = 'T-R'; update eventos set sku = 'T-R2' where sku = 'T-R'; exception when others then m := sqlerrm; end;
-  insert into res values ('troca de SKU religa o histórico e cascateia o custo extra', m is null and (select count(*) from eventos where sku = 'T-R2') >= 1 and (select count(*) from lote_custos_extra where sku = 'T-R2') = 1, m);
+  -- históricos sem item (caixa, item excluído, sem sku) não podem ser pendurados em outro item
+  insert into eventos (sku, acao) values ('CX-1','caixa:fechada'), ('T-APAGADO','nota'), (null,'canal:x');
+  m := null; begin update eventos set sku = 'T-V' where sku = 'CX-1'; exception when others then m := sqlerrm; end;
+  insert into res values ('operador não move histórico de caixa para item', m like '%alteram ou apagam eventos%', m);
+  m := null; begin update eventos set sku = 'T-V' where sku = 'T-APAGADO'; exception when others then m := sqlerrm; end;
+  insert into res values ('operador não move histórico de item excluído', m like '%alteram ou apagam eventos%', m);
+  m := null; begin update eventos set sku = 'T-V' where sku is null; exception when others then m := sqlerrm; end;
+  insert into res values ('operador não move evento sem sku', m like '%alteram ou apagam eventos%', m);
+  m := null; begin update itens set sku = 'T-R2' where sku = 'T-R'; exception when others then m := sqlerrm; end;
+  insert into res values ('troca de SKU: o banco religa o histórico e cascateia o custo extra', m is null and (select count(*) from eventos where sku = 'T-R2') >= 1 and not exists (select 1 from eventos where sku = 'T-R') and (select count(*) from lote_custos_extra where sku = 'T-R2') = 1, m);
+  m := null; begin update eventos set sku = 'T-R2' where sku = 'T-R'; exception when others then m := sqlerrm; end;
+  insert into res values ('religação antiga do front vira no-op sem erro', m is null, m);
 
   m := null; begin update itens set valor_vendido = 90 where sku = 'T-V'; exception when others then m := sqlerrm; end;
   insert into res values ('operador não muda valor de venda avulsa', m like '%venda já registrada%', m);

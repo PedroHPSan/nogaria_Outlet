@@ -36,27 +36,29 @@ create trigger trg_so_gestor before update or delete on public.lotes
   for each row execute function public.so_gestor_escreve();
 
 -- 3) Eventos: qualquer um inclui; alterar e excluir, só gestor ----------------------------------------------------------
--- Exceção: a troca de SKU na conferência (atribuirLote) religa o histórico ao SKU novo — só o sku muda, o antigo já
--- não existe em itens e o novo existe.
+-- Na troca de SKU (atribuirLote) o próprio banco religa o histórico (em cascata, depth > 1). Não há exceção para o
+-- cliente mover eventos: histórico de caixa, sala ou item excluído não pode ser pendurado em outra peça.
 create or replace function public.eventos_so_cresce() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql set search_path = public as $$
 begin
   if pg_trigger_depth() > 1 or public.pode_gerir_venda() then
     return case when tg_op = 'DELETE' then old else new end;
-  end if;
-  if tg_op = 'UPDATE' then
-    if new.sku is distinct from old.sku
-       and (to_jsonb(new) - 'sku') = (to_jsonb(old) - 'sku')
-       and not exists (select 1 from itens where sku = old.sku)
-       and exists (select 1 from itens where sku = new.sku) then
-      return new;
-    end if;
   end if;
   raise exception 'Histórico: só Bárbara, Valentina e Pedro alteram ou apagam eventos.' using errcode = '42501';
 end $$;
 drop trigger if exists trg_eventos_so_cresce on public.eventos;
 create trigger trg_eventos_so_cresce before update or delete on public.eventos
   for each row execute function public.eventos_so_cresce();
+
+create or replace function public.eventos_segue_sku() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update eventos set sku = new.sku where sku = old.sku;
+  return null;
+end $$;
+drop trigger if exists trg_itens_eventos_sku on public.itens;
+create trigger trg_itens_eventos_sku after update of sku on public.itens
+  for each row when (old.sku is distinct from new.sku) execute function public.eventos_segue_sku();
 
 -- 4) Valor de venda: a primeira gravação segue livre; mudar valor, taxa, frete ou euro já gravados, só gestor -----------
 -- Vazio e zero são equivalentes (a ficha regrava 0 como nulo). Sair do estado vendido continua pela devolução.
@@ -90,5 +92,6 @@ create trigger trg_itens_guarda_valor_vendido
 --     'item_custo_snapshot','empresa_config','canais','destinos','lotes'] loop
 --     execute format('drop trigger if exists trg_so_gestor on public.%I', t); end loop; end $$;
 --   drop trigger if exists trg_eventos_so_cresce on public.eventos; drop function if exists public.eventos_so_cresce();
+--   drop trigger if exists trg_itens_eventos_sku on public.itens; drop function if exists public.eventos_segue_sku();
 --   drop function if exists public.so_gestor_escreve();
 --   (itens_guarda_valor_vendido e o gatilho dele: reaplicar o trecho de 20261124150000)
