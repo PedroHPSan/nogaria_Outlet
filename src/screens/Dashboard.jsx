@@ -389,7 +389,7 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
         Destinos e locais de storage
       </button>
 
-      {falhaResultado && <FalhaCarga dadosAntigos={!!resultado} onTentar={tentarDeNovo} />}
+      {falhaResultado && <div className="desk:[column-span:all]"><FalhaCarga dadosAntigos={!!resultado} onTentar={tentarDeNovo} /></div>}
 
       {resultado && resultado.length > 0 && (
         <div className="bg-white rounded-2xl border border-gray-200 p-4">
