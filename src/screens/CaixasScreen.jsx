@@ -8,6 +8,8 @@ import {
   marcarItemAvariado, marcarItemFaltando, historicoCaixa,
 } from "../lib/caixas";
 import { feedback } from "../lib/feedback";
+import { formatDataBR } from "../lib/caixasFormat";
+import { hojeISO } from "../lib/datas";
 import { estimarValorCaixa, estimarValorVenda, estimarPesoCaixa } from "../lib/classificacao";
 import { buildBoxLabel, buildProductLabel } from "../lib/labels";
 import { buscarViasImpressaoCaixa } from "../lib/printLog";
@@ -21,9 +23,6 @@ import {
 
 const BarcodeScanner = lazySeguro(() => import("./BarcodeScanner"));
 const LazyLabelPrint = lazySeguro(() => import("../components/labels/LabelPrint"));
-
-// data de hoje em "YYYY-MM-DD" (para o <input type=date>).
-const hojeISO = () => new Date().toISOString().slice(0, 10);
 
 // Extrai o SKU do texto lido do QR da etiqueta do item. A etiqueta codifica o
 // SKU puro (ex.: "NOG-126-001"), mas toleramos também um deep-link "?item=SKU".
@@ -206,7 +205,7 @@ export default function CaixasScreen({ params, user, onClose, onOpenItem, refres
                       : <span className="text-[10px] font-bold uppercase bg-amber-100 text-amber-700 rounded px-1.5 py-0.5">a conferir</span>}
                   </div>
                   <p className={`text-sm truncate ${c.apelido ? "font-semibold text-gray-800" : "text-gray-400 italic"}`}>{c.apelido || "sem apelido"}</p>
-                  <p className="text-xs text-gray-500 truncate">{c.sala_id || "sem sala"}{c.chegou_em ? ` · chegou ${new Date(c.chegou_em).toLocaleDateString("pt-BR")}` : ""}</p>
+                  <p className="text-xs text-gray-500 truncate">{c.sala_id || "sem sala"}{c.chegou_em ? ` · chegou ${formatDataBR(c.chegou_em)}` : ""}</p>
                 </div>
                 <ChevronRight className="w-4 h-4 text-gray-300 flex-shrink-0" />
               </button>

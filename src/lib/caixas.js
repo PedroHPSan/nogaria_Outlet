@@ -7,6 +7,7 @@
 import { supabase } from "./supabase";
 import { pad3, STATUS_FORA_ESTOQUE_IN } from "./model";
 import { chegadaDetalhe } from "./caixasFormat";
+import { hojeISO } from "./datas";
 
 export const CAIXA_STATUS = { ABERTA: "ABERTA", FECHADA: "FECHADA" };
 export const CAIXA_TIPO = { CAIXA: "CAIXA", MALA: "MALA" };
@@ -164,9 +165,9 @@ export async function itensDaCaixa(codigo) {
 
 // Registra a chegada (ex.: em Belém): grava `chegou_em`, opcionalmente `destino` e
 // `sala_id` (propagados aos itens da caixa) e evento `caixa:chegada`. `chegou_em`
-// aceita data retroativa (default: agora). A sala substitui o antigo local livre.
+// aceita data retroativa (default: hoje em Belém). A sala substitui o antigo local livre.
 export async function registrarChegada(codigo, { chegou_em, destino, sala_id }, user) {
-  const quando = chegou_em || new Date().toISOString();
+  const quando = chegou_em || hojeISO();
   const patchCaixa = { chegou_em: quando };
   const patchItens = { upd_by: user?.email };
   if (destino !== undefined) { const d = destino?.trim?.() || destino || null; patchCaixa.destino = d; patchItens.destino = d; }
