@@ -30,9 +30,15 @@ $PSQL < $MIG3 || { echo "FALHA: acesso de operador não é idempotente"; exit 1;
 OUT=$($PSQL -A -t -F' | ' < scripts/sql/test_pagamentos_sacola.sql 2>&1)
 $PSQL < $MIG2 || { echo "FALHA ao reaplicar o reforço"; exit 1; }   # o teste 1 reaplica a migration original (idempotência); o reforço vem depois
 $PSQL < $MIG3 || { echo "FALHA ao reaplicar o acesso de operador"; exit 1; }
+$PSQL < scripts/sql/acesso_tabelas_stubs.sql || exit 1
+MIG4=supabase/migrations/20261205180000_acesso_tabelas_gestor.sql
+$PSQL < $MIG4 || { echo "FALHA ao aplicar o acesso às tabelas"; exit 1; }
+$PSQL < $MIG4 || { echo "FALHA: acesso às tabelas não é idempotente"; exit 1; }
 OUT="$OUT
 $($PSQL -A -t -F' | ' < scripts/sql/test_pagamentos_endurecimento.sql 2>&1)
 $($PSQL -A -t -F' | ' < scripts/sql/test_acesso_operador.sql 2>&1)"
+OUT="$OUT
+$($PSQL -A -t -F' | ' < scripts/sql/test_acesso_tabelas.sql 2>&1)"
 echo "$OUT"
 echo "$OUT" | grep -qE "^FAIL|ERROR" && { echo "HÁ FALHAS"; exit 1; }
 echo "$OUT" | grep -q "^PASS" || { echo "nenhum PASS (teste não executou)"; exit 1; }

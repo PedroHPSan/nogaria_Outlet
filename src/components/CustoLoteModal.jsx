@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { X, Loader2, Plus, Trash2 } from "lucide-react";
 import { loteSemCusto } from "../lib/custoLote";
 import { fmtBRL } from "../lib/model";
+import { usePodeGerirVenda, MSG_SO_GESTOR_CADASTRO } from "../lib/permissoes";
 import {
   TIPOS_EXTRA, REGRAS_RATEIO, carregarItensCusto, carregarExtras, carregarHistoricoCusto, formInicial, totalPrevisto, salvarCusteio, toNum, emTexto, lerColado,
 } from "../lib/custeio";
@@ -28,6 +29,7 @@ export default function CustoLoteModal({ lote, onClose, onSaved, abaInicial = "l
   const [historico, setHistorico] = useState(null); // null = não carregado · [] = vazio
   const [inicial, setInicial] = useState(null); // JSON do formulário como veio do banco (detecta alterações)
   const [erro, setErro] = useState(null);
+  const gestor = usePodeGerirVenda();
 
   useEffect(() => {
     let cancel = false;
@@ -242,7 +244,8 @@ export default function CustoLoteModal({ lote, onClose, onSaved, abaInicial = "l
         <div className="border-t border-gray-100 px-4 py-3">
           <div className="flex justify-between text-sm mb-2"><span className="text-gray-600">Custo total</span><b className="text-gray-900">{fmtBRL(total)}</b></div>
           {erro && <p className="text-xs text-red-600 mb-2">{erro}</p>}
-          <button onClick={salvar} disabled={saving}
+          {!gestor && <p className="text-xs text-gray-500 mb-2">{MSG_SO_GESTOR_CADASTRO}</p>}
+          <button onClick={salvar} disabled={saving || !gestor}
             className="w-full rounded-xl py-3 text-sm font-bold bg-orange-500 text-white disabled:opacity-50 flex items-center justify-center gap-2">
             {saving && <Loader2 className="w-4 h-4 animate-spin" />} Salvar custo
           </button>

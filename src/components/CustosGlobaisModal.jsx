@@ -7,6 +7,7 @@ import {
   listarGlobais, salvarGlobal, removerGlobal, listarExcecoes, definirExcecao,
 } from "../lib/custeio";
 import { hojeISO } from "../lib/datas";
+import { usePodeGerirVenda, MSG_SO_GESTOR_CADASTRO } from "../lib/permissoes";
 
 const inputCls = "w-full rounded-lg border border-gray-300 px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-orange-500";
 
@@ -16,6 +17,7 @@ export default function CustosGlobaisModal({ lotes = [], onClose, onSaved }) {
   const [excecoes, setExcecoes] = useState([]);
   const [msgs, setMsgs] = useState([]);
   const [busy, setBusy] = useState(false);
+  const gestor = usePodeGerirVenda();
 
   const carregar = useCallback(() => listarGlobais().then(setLista).catch((e) => { setMsgs([e.message]); setLista([]); }), []);
   useEffect(() => { carregar(); }, [carregar]);
@@ -56,16 +58,18 @@ export default function CustosGlobaisModal({ lotes = [], onClose, onSaved }) {
           <p className="text-xs text-gray-500">Custos que valem para todos os lotes (ou alguns): embalagem padrão, taxa fixa, imposto %. O banco soma ao custo de cada peça na hora; não é preciso lançar lote a lote.</p>
           {msgs.length > 0 && <ul className="text-sm text-red-600 bg-red-50 rounded-lg p-2 list-disc pl-6">{msgs.map((m, i) => <li key={i}>{m}</li>)}</ul>}
 
+          {!gestor && <p className="text-xs text-gray-500">{MSG_SO_GESTOR_CADASTRO}</p>}
+
           {!form && (<>
-            <button onClick={() => { setMsgs([]); setExcecoes([]); setForm({ ...globalVazio(), vigencia_inicio: hojeISO() }); }}
-              className="w-full flex items-center justify-center gap-2 rounded-xl py-2.5 font-bold bg-orange-500 text-white"><Plus className="w-4 h-4" /> Novo custo global</button>
+            {gestor && <button onClick={() => { setMsgs([]); setExcecoes([]); setForm({ ...globalVazio(), vigencia_inicio: hojeISO() }); }}
+              className="w-full flex items-center justify-center gap-2 rounded-xl py-2.5 font-bold bg-orange-500 text-white"><Plus className="w-4 h-4" /> Novo custo global</button>}
             {lista === null && <Loader2 className="w-5 h-5 animate-spin text-orange-500" />}
             {lista && lista.length === 0 && <p className="text-sm text-gray-500">Nenhum custo global cadastrado.</p>}
             {(lista || []).map((g) => (
               <div key={g.id} className={`rounded-xl border p-3 ${g.ativo ? "border-gray-200" : "border-gray-100 opacity-60"}`}>
                 <div className="flex items-center gap-2">
                   <button onClick={() => editar(g)} className="flex-1 text-left min-w-0"><p className="font-bold text-gray-900 truncate">{g.nome}{!g.ativo ? " (inativo)" : ""}</p></button>
-                  <button onClick={() => remover(g)} aria-label="Remover"><Trash2 className="w-4 h-4 text-gray-400" /></button>
+                  {gestor && <button onClick={() => remover(g)} aria-label="Remover"><Trash2 className="w-4 h-4 text-gray-400" /></button>}
                 </div>
                 <p className="text-xs text-gray-600">{descreverGlobal(g)}</p>
                 <p className="text-[11px] text-gray-400">Vigência: {g.vigencia_inicio}{g.vigencia_fim ? ` a ${g.vigencia_fim}` : " em diante"} · pela data do lote</p>
@@ -94,7 +98,7 @@ export default function CustosGlobaisModal({ lotes = [], onClose, onSaved }) {
                   <summary className="text-xs font-bold text-gray-700 cursor-pointer">Exceções: lotes que NÃO pagam este custo ({excecoes.length})</summary>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {lotes.map((l) => (
-                      <button key={l.lote} onClick={() => alternarExcecao(l.lote)} className={`px-2 py-1 rounded-full text-xs font-semibold border ${excecoes.includes(l.lote) ? "bg-red-50 border-red-300 text-red-700" : "bg-white border-gray-200 text-gray-600"}`}>
+                      <button key={l.lote} disabled={!gestor} onClick={() => alternarExcecao(l.lote)} className={`px-2 py-1 rounded-full text-xs font-semibold border ${excecoes.includes(l.lote) ? "bg-red-50 border-red-300 text-red-700" : "bg-white border-gray-200 text-gray-600"}`}>
                         {l.lote}{excecoes.includes(l.lote) ? " ✕" : ""}
                       </button>
                     ))}
@@ -103,7 +107,7 @@ export default function CustosGlobaisModal({ lotes = [], onClose, onSaved }) {
               )}
               {avisos.filter((m) => m.startsWith("Atenção")).map((m) => <p key={m} className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-2">{m}</p>)}
               <div className="flex gap-2">
-                <button disabled={busy} onClick={salvar} className="flex-1 rounded-xl py-3 font-bold bg-orange-500 text-white disabled:opacity-50">{busy ? "Salvando…" : "Salvar"}</button>
+                <button disabled={busy || !gestor} onClick={salvar} className="flex-1 rounded-xl py-3 font-bold bg-orange-500 text-white disabled:opacity-50">{busy ? "Salvando…" : "Salvar"}</button>
                 <button onClick={() => { setForm(null); setMsgs([]); }} className="px-4 rounded-xl border border-gray-300 font-bold text-gray-700">Voltar</button>
               </div>
             </div>

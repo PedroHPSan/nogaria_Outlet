@@ -11,7 +11,8 @@ import { buildProductLabel, genQrDataUrl } from "../lib/labels";
 import { enviarFoto, apagarFoto, definirFotoPrincipal } from "../lib/fotos";
 import { avisosSubstituicao } from "../lib/catalogarStats";
 import { registrarVenda, marcarEntregue } from "../lib/vendas";
-import { usePodeEstornarVenda, MSG_SO_BARBARA_ESTORNO } from "../lib/permissoes";
+import { usePodeEstornarVenda, usePodeGerirVenda, MSG_SO_BARBARA_ESTORNO, MSG_SO_GESTOR_VENDA } from "../lib/permissoes";
+import { campoVendaTravado, euroTravado } from "../lib/vendaTrava";
 import { devolverItem, resumoDevolucao, buscarSacolaDaDevolucao, descricaoDevolucaoItem } from "../lib/devolucao";
 import EstornoVendaModal from "../components/EstornoVendaModal";
 import { moverEtapa, desmembrarItem, aplicarProdutoACatalogar, contarACatalogarDoLote, testeObrigatorio, registrarSemTeste, propagarCategoriaIrmaos, propagarEnriquecimentoIrmaos } from "../lib/conferencia";
@@ -91,6 +92,8 @@ function Field({ label, children }) {
 
 export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClose, onSaved }) {
   const [it, setIt] = useState({ ...item });
+  const [salvo, setSalvo] = useState(item); // a linha como está no banco (a prop `item` não é atualizada ao salvar)
+  const gestor = usePodeGerirVenda(); // valor de venda já gravado: só gestor altera
   const estornaVenda = usePodeEstornarVenda(); // devolver venda ao estoque: só a Bárbara
   const [devolvendo, setDevolvendo] = useState(null); // { descricao } do modal de estorno
   const [fotos, setFotos] = useState([]);
@@ -262,6 +265,7 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
       await moverEtapa(it.sku, prev.id, user, statusMeta(it.status).label);
       const { data: fresco } = await supabase.from("itens").select("*").eq("sku", it.sku).single();
       setIt((p) => ({ ...p, ...(fresco || { status: prev.id }) }));
+      if (fresco) setSalvo(fresco);
       onSaved();
     } catch (e) {
       alert("Falha ao voltar etapa: " + (e.message || e));
@@ -272,6 +276,7 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
     const r = await devolverItem(it.sku, motivo, recebido);
     const { data: fresco } = await supabase.from("itens").select("*").eq("sku", it.sku).single();
     setIt((p) => ({ ...p, ...(fresco || { status: "PRONTO" }) }));
+    if (fresco) setSalvo(fresco);
     setDevolvendo(null);
     onSaved();
     alert(resumoDevolucao(r));
@@ -549,6 +554,7 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
     };
     const { data, error } = await supabase.from("itens").update(patch).eq("sku", it.sku).select().single();
     if (error) { alert("Erro ao salvar: " + error.message); return; }
+    setSalvo(data);
     // Categoria recém-definida → herda nas unidades-irmãs do desmembramento (best-effort).
     if (patch.grupo && patch.grupo !== item.grupo) {
       try { await propagarCategoriaIrmaos(it.sku, user); } catch { /* best-effort */ }
@@ -579,6 +585,7 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
       }
       const { data: fresco } = await supabase.from("itens").select("*").eq("sku", it.sku).single();
       atualizado = fresco || { ...data, status: novoStatus };
+      setSalvo(atualizado);
       setIt((p) => ({ ...p, status: atualizado.status, vendido_em: atualizado.vendido_em, entregue_em: atualizado.entregue_em }));
     }
     // Histórico de medição: registra só quando a origem mudou nesta sessão (best-effort).
@@ -1190,6 +1197,7 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
             <div className="grid grid-cols-2 gap-3">
               <Field label="Valor vendido (R$)">
                 <input type="number" inputMode="decimal" className={inputCls} value={it.valor_vendido ?? ""}
+                  disabled={campoVendaTravado(salvo, "valor_vendido", gestor)}
                   onChange={(e) => set({ valor_vendido: e.target.value })} placeholder="bruto recebido" />
               </Field>
               <Field label="Canal da venda">
@@ -1201,10 +1209,12 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
               </Field>
               <Field label="Taxa / comissão (R$)">
                 <input type="number" inputMode="decimal" className={inputCls} value={it.taxa_venda ?? ""}
+                  disabled={campoVendaTravado(salvo, "taxa_venda", gestor)}
                   onChange={(e) => set({ taxa_venda: e.target.value })} placeholder="0" />
               </Field>
               <Field label="Frete pago (R$)">
                 <input type="number" inputMode="decimal" className={inputCls} value={it.frete_pago ?? ""}
+                  disabled={campoVendaTravado(salvo, "frete_pago", gestor)}
                   onChange={(e) => set({ frete_pago: e.target.value })} placeholder="0" />
               </Field>
               <Field label="Comprador">
@@ -1217,16 +1227,21 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
               </Field>
               <Field label="Recebido em euros (€) — opcional">
                 <input type="number" inputMode="decimal" className={inputCls} value={it.valor_vendido_eur ?? ""}
+                  disabled={euroTravado(salvo, gestor)}
                   onChange={(e) => set(recalcularVendaEuro({ ...it, valor_vendido_eur: e.target.value }))} placeholder="transferência na Espanha" />
               </Field>
               <Field label="Cotação usada (R$ por 1 €)">
                 <div className="flex gap-2">
                   <input type="number" inputMode="decimal" className={inputCls} value={it.cotacao_eur_brl ?? ""}
+                    disabled={euroTravado(salvo, gestor)}
                     onChange={(e) => set(recalcularVendaEuro({ ...it, cotacao_eur_brl: e.target.value, cotacao_eur_em: it.cotacao_eur_em || new Date().toISOString() }))} placeholder="ex.: 6,06" />
-                  <button type="button" onClick={usarCotacaoAgora} className="shrink-0 rounded-lg border border-gray-300 px-2 text-xs font-bold text-gray-700">Agora</button>
+                  <button type="button" onClick={usarCotacaoAgora} disabled={euroTravado(salvo, gestor)} className="shrink-0 rounded-lg border border-gray-300 px-2 text-xs font-bold text-gray-700 disabled:opacity-50">Agora</button>
                 </div>
               </Field>
             </div>
+            {["valor_vendido", "taxa_venda", "frete_pago"].some((c) => campoVendaTravado(salvo, c, gestor)) && (
+              <p className="text-xs text-gray-500 mb-2">{MSG_SO_GESTOR_VENDA}</p>
+            )}
             {it.valor_vendido_eur && it.cotacao_eur_brl && (
               <p className="text-xs text-gray-500 mb-2">€ {Number(it.valor_vendido_eur).toFixed(2)} × {Number(it.cotacao_eur_brl)} = R$ {Number(it.valor_vendido || 0).toFixed(2)} (valor vendido preenchido automaticamente)</p>
             )}

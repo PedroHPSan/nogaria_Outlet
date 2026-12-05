@@ -8,6 +8,7 @@ import {
   contarItensPorDestino, carregarDestinos,
 } from "../lib/destinos";
 import { supabase } from "../lib/supabase";
+import { usePodeGerirVenda } from "../lib/permissoes";
 
 export default function DestinosModal({ onClose }) {
   const [destinos, setDestinos] = useState(destinosCadastrados());
@@ -19,6 +20,7 @@ export default function DestinosModal({ onClose }) {
   const [ocupado, setOcupado] = useState(false);
   const [semTabela, setSemTabela] = useState(false);
   const [editando, setEditando] = useState(null); // { id, nome } em renomeação
+  const gestor = usePodeGerirVenda(); // destinos: só gestor altera; locais de storage seguem livres
 
   const recarregar = useCallback(async () => {
     const ok = await carregarDestinos();
@@ -74,14 +76,14 @@ export default function DestinosModal({ onClose }) {
                     <p className="font-bold text-gray-900 truncate flex items-center gap-1.5">
                       {d.internacional && <Globe className="w-4 h-4 text-sky-600 shrink-0" />}{d.nome}
                       {d.pais && <span className="text-xs font-normal text-gray-500">· {d.pais}</span>}
-                      {d.id && d.nome !== "A definir" && (
+                      {gestor && d.id && d.nome !== "A definir" && (
                         <button aria-label="Renomear" disabled={ocupado} onClick={() => setEditando({ id: d.id, nome: d.nome })}><Pencil className="w-3.5 h-3.5 text-gray-400" /></button>
                       )}
                     </p>
                   )}
                   <p className="text-xs text-gray-500">{contagem[d.nome] ?? "…"} itens</p>
                 </div>
-                {d.id && (
+                {gestor && d.id && (
                   <div className="flex flex-col items-end gap-1 text-xs">
                     <label className="flex items-center gap-1 text-gray-600">
                       <input type="checkbox" checked={!!d.internacional} disabled={ocupado}
@@ -119,7 +121,7 @@ export default function DestinosModal({ onClose }) {
           );
         })}
 
-        <form className="rounded-xl border border-dashed border-gray-300 p-3 space-y-2"
+        {gestor && <form className="rounded-xl border border-dashed border-gray-300 p-3 space-y-2"
           onSubmit={(e) => { e.preventDefault(); rodar(async () => { await criarDestino(novo); setNovo({ nome: "", pais: "", internacional: false }); }); }}>
           <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Novo destino</p>
           <input className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" placeholder="Nome (ex.: Madrid storage)"
@@ -134,7 +136,7 @@ export default function DestinosModal({ onClose }) {
           <button disabled={ocupado || !novo.nome.trim()} className="w-full rounded-lg bg-orange-500 text-white font-bold py-2 disabled:opacity-50 flex items-center justify-center gap-2">
             {ocupado && <Loader2 className="w-4 h-4 animate-spin" />} Adicionar destino
           </button>
-        </form>
+        </form>}
       </div>
     </div>
   );
