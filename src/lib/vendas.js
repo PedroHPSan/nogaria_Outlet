@@ -2,6 +2,7 @@
 // espelhando o padrão de conferencia.js/caixas.js. 1 SKU = 1 unidade → a venda é 1:1
 // com o item, gravada como colunas em `itens` (sem tabela `vendas`).
 import { supabase } from "./supabase";
+import { lerTodas } from "./paginar.js";
 
 // Registra a venda de um item pela RPC `baixar_venda` (atômica): grava os detalhes (valor bruto,
 // canal real, taxa, frete, comprador, nº do pedido) + VENDIDO + `vendido_em` + auditoria, e recusa
@@ -32,19 +33,12 @@ export async function marcarEntregue(sku, user) {
 // cliente (sem view): canais reais de venda são livres e poucos. "Não informado"
 // agrupa vendas sem canal preenchido.
 export async function carregarVendasPorCanal() {
-  const PAGE = 1000;
-  let rows = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from("itens")
-      .select("canal_venda, valor_vendido")
-      .in("status", ["VENDIDO", "ENTREGUE"])
-      .order("sku")
-      .range(from, from + PAGE - 1);
-    if (error || !data) break;
-    rows = rows.concat(data);
-    if (data.length < PAGE) break;
-  }
+  const rows = await lerTodas((de, ate) => supabase
+    .from("itens")
+    .select("canal_venda, valor_vendido")
+    .in("status", ["VENDIDO", "ENTREGUE"])
+    .order("sku")
+    .range(de, ate));
   const map = {};
   for (const r of rows) {
     const k = r.canal_venda || "Não informado";
@@ -55,20 +49,8 @@ export async function carregarVendasPorCanal() {
   return Object.values(map).sort((a, b) => b.total - a.total);
 }
 
-// Lê o resultado realizado por lote (view vw_lote_resultado). Pagina com .range()
-// (padrão do Dashboard) para não travar em 1.000 linhas caso haja muitos lotes.
+// Lê o resultado realizado por lote (view vw_lote_resultado), paginando para não travar
+// em 1.000 linhas caso haja muitos lotes.
 export async function carregarResultadoLotes() {
-  const PAGE = 1000;
-  let rows = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from("vw_lote_resultado")
-      .select("*")
-      .order("lote")
-      .range(from, from + PAGE - 1);
-    if (error || !data) break;
-    rows = rows.concat(data);
-    if (data.length < PAGE) break;
-  }
-  return rows;
+  return lerTodas((de, ate) => supabase.from("vw_lote_resultado").select("*").order("lote").range(de, ate));
 }

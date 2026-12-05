@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } fr
 import { lazySeguro } from "../lib/lazySeguro";
 import { supabase } from "../lib/supabase";
 import { useRefreshSilencioso } from "../lib/useRefreshSilencioso";
+import FalhaCarga from "../components/FalhaCarga";
+import { lerTodas } from "../lib/paginar";
 import { LOTE_SEM, ALL_STATUS, STATUS_FLOW, statusMeta, DESTINOS, fmtBRL, fmtKg, CLASSE_STYLE, STATUS_FORA_ESTOQUE_IN } from "../lib/model";
 import { listarSalas } from "../lib/salas";
 import { salaLabelTexto } from "../lib/salasFormat";
@@ -30,22 +32,30 @@ const LazyScanner = lazySeguro(() => import("./BarcodeScanner"));
 const LazyLabelPrint = lazySeguro(() => import("../components/labels/LabelPrint"));
 const inputCls = "w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base bg-white focus:outline-none focus:ring-2 focus:ring-orange-500";
 
-// Carrega todos os itens que batem com o filtro (PostgREST corta em 1.000 linhas).
-async function fetchItens(applyFilter) {
-  const PAGE = 1000;
-  let data = [];
-  for (let from = 0; ; from += PAGE) {
-    let q = supabase.from("itens").select("*");
+// Carrega todos os itens que batem com o filtro (paginado; falha em qualquer página lança).
+function fetchItens(applyFilter) {
+  return lerTodas((de, ate) => {
     // Conferência opera só sobre estoque ativo: item vendido/entregue/descartado
     // não entra em nenhum fluxo (definir lote, encaixotar, etc.).
-    q = q.not("status", "in", STATUS_FORA_ESTOQUE_IN);
-    q = applyFilter(q);
-    const { data: chunk, error } = await q.order("sku").range(from, from + PAGE - 1);
-    if (error || !chunk) break;
-    data = data.concat(chunk);
-    if (chunk.length < PAGE) break;
-  }
-  return data;
+    const q = supabase.from("itens").select("*").not("status", "in", STATUS_FORA_ESTOQUE_IN);
+    return applyFilter(q).order("sku").range(de, ate);
+  });
+}
+
+// `buscar` devolve null quando a leitura falha: quem chamou mantém o que já está na tela.
+function useBuscaItens() {
+  const [falha, setFalha] = useState(false);
+  const buscar = useCallback(async (filtro) => {
+    setFalha(false);
+    try {
+      return await fetchItens(filtro);
+    } catch (e) {
+      console.error("conferência: leitura de itens", e);
+      setFalha(true);
+      return null;
+    }
+  }, []);
+  return { buscar, falha };
 }
 
 export default function ConferenciaScreen({ lotes, user, params = DEFAULT_PARAMS, onOpen, refreshKey, onChanged, onOpenCaixa }) {
@@ -87,15 +97,23 @@ export default function ConferenciaScreen({ lotes, user, params = DEFAULT_PARAMS
 function ConferirCaixas({ refreshKey, onOpenCaixa }) {
   const [caixas, setCaixas] = useState(null);
   const [faltando, setFaltando] = useState({});
-  const [qtd, setQtd] = useState({});
+  const [qtd, setQtd] = useState(null); // null = contagem não lida
+  const [falhaQtd, setFalhaQtd] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
   useEffect(() => {
     let vivo = true;
     (async () => {
-      const [cs, f, q] = await Promise.all([listarCaixas(), contarFaltandoPorCaixa().catch(() => ({})), contarItensPorCaixa().catch(() => ({}))]);
-      if (vivo) { setCaixas(cs); setFaltando(f); setQtd(q); }
+      const [cs, f, q] = await Promise.all([
+        listarCaixas(),
+        contarFaltandoPorCaixa().catch(() => ({})),
+        contarItensPorCaixa().catch((e) => { console.error("conferência: contagem por caixa", e); return null; }),
+      ]);
+      if (!vivo) return;
+      setCaixas(cs); setFaltando(f); setFalhaQtd(!q);
+      if (q) setQtd(q);
     })();
     return () => { vivo = false; };
-  }, [refreshKey]);
+  }, [refreshKey, tentativa]);
 
   if (!caixas) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-orange-500" /></div>;
   const comFaltando = caixas.filter((c) => faltando[c.codigo]);
@@ -110,7 +128,7 @@ function ConferirCaixas({ refreshKey, onOpenCaixa }) {
           {faltando[c.codigo] > 0 && <span className="text-[10px] font-bold uppercase bg-red-100 text-red-700 rounded px-1.5 py-0.5">{faltando[c.codigo]} faltando</span>}
           {c.conferida_em && <span className="text-[10px] font-bold uppercase bg-emerald-100 text-emerald-700 rounded px-1.5 py-0.5">conferida</span>}
         </div>
-        <p className="text-xs text-gray-500 truncate">{c.apelido || "sem apelido"} · {qtd[c.codigo] || 0} item(ns){c.sala_id ? ` · ${c.sala_id}` : ""}</p>
+        <p className="text-xs text-gray-500 truncate">{c.apelido || "sem apelido"} · {qtd ? qtd[c.codigo] || 0 : "?"} item(ns){c.sala_id ? ` · ${c.sala_id}` : ""}</p>
       </div>
       <ChevronRight className="w-4 h-4 text-gray-300 flex-shrink-0" />
     </button>
@@ -130,6 +148,7 @@ function ConferirCaixas({ refreshKey, onOpenCaixa }) {
           <ScanLine className="w-4 h-4" /> Escanear QR da caixa
         </button>
       </div>
+      {falhaQtd && <FalhaCarga dadosAntigos={qtd !== null} onTentar={() => setTentativa((t) => t + 1)} />}
       <Grupo titulo="Com itens faltando" lista={comFaltando} cor="text-red-600" />
       <Grupo titulo="A conferir" lista={aConferir} cor="text-amber-600" />
       <Grupo titulo="Conferidas" lista={conferidas} cor="text-emerald-600" />
@@ -154,14 +173,16 @@ function DefinirLote({ lotes, user, refreshKey, onChanged }) {
   const [loteRef, setLoteRef] = useState("");
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState("");
+  const { buscar, falha } = useBuscaItens();
 
   // silencioso = veio do realtime: mantém a seleção (só dos que continuam na lista) e não pisca a lista
   const load = useCallback(async ({ silencioso = false } = {}) => {
     if (!silencioso) { setItens(null); setSel(new Set()); }
-    const data = await fetchItens((q) => q.is("lote", null));
+    const data = await buscar((q) => q.is("lote", null));
+    if (!data) return;
     if (silencioso) setSel((s) => manterSelecao(s, data));
     setItens(data);
-  }, []);
+  }, [buscar]);
   useEffect(() => { load(); }, [load]);
   useRefreshSilencioso(refreshKey, () => load({ silencioso: true }), { pausado: busy });
 
@@ -184,15 +205,17 @@ function DefinirLote({ lotes, user, refreshKey, onChanged }) {
       await load();
     } catch (e) {
       setErro("Erro ao atribuir: " + (e.message || e));
+      await load({ silencioso: true }); // parte dos itens pode já ter SKU novo
     } finally {
       setBusy(false);
     }
   };
 
-  if (itens === null) return <Carregando />;
+  if (itens === null) return falha ? <div className="px-4 pt-4"><FalhaCarga onTentar={() => load()} /></div> : <Carregando />;
 
   return (
     <div className="desk:max-w-3xl desk:mx-auto px-4 pt-4 space-y-4">
+      {falha && <FalhaCarga dadosAntigos onTentar={() => load({ silencioso: true })} />}
       <p className="text-sm text-gray-500">
         Itens criados <b>sem lote</b>. Selecione e atribua a um lote — o SKU é regerado (ex.: <span className="font-mono">NOG-SL-001 → NOG-126-001</span>).
       </p>
@@ -277,6 +300,7 @@ function CategorizarMassa({ lotes, user, params, refreshKey, onChanged }) {
   const [semClasse, setSemClasse] = useState(null); // contagem de itens sem classe
   const [bfBusy, setBfBusy] = useState(false);
   const [bfMsg, setBfMsg] = useState(null);
+  const { buscar, falha } = useBuscaItens();
 
   const catList = useMemo(
     () => Object.keys(params?.grupos || {}).sort((a, b) => a.localeCompare(b, "pt-BR")),
@@ -289,8 +313,9 @@ function CategorizarMassa({ lotes, user, params, refreshKey, onChanged }) {
   // na lista; só itens novos recebem sugestão/seleção automática.
   const load = useCallback(async ({ silencioso = false } = {}) => {
     if (!silencioso) { setItens(null); setSel(new Set()); setMsg(null); setVisiveis(60); }
-    const data = await fetchItens((q) =>
+    const data = await buscar((q) =>
       fLote === LOTE_SEM ? q.is("lote", null) : (fLote ? q.eq("lote", Number(fLote)) : q));
+    if (!data) return;
     const lista = (soSemCat ? data.filter(semCategoria) : data)
       .filter((it) => it.produto && !it.produto.startsWith("A CATALOGAR"));
     const sg = {}, esc = {}, s = new Set();
@@ -315,7 +340,7 @@ function CategorizarMassa({ lotes, user, params, refreshKey, onChanged }) {
       return n;
     });
     setItens(lista);
-  }, [fLote, soSemCat, catList]);
+  }, [fLote, soSemCat, catList, buscar]);
   useEffect(() => { load(); }, [load]);
   useRefreshSilencioso(refreshKey, () => load({ silencioso: true }), { pausado: busy });
 
@@ -377,10 +402,11 @@ function CategorizarMassa({ lotes, user, params, refreshKey, onChanged }) {
     } finally { setBusy(false); }
   };
 
-  if (itens === null) return <Carregando />;
+  if (itens === null) return falha ? <div className="px-4 pt-4"><FalhaCarga onTentar={() => load()} /></div> : <Carregando />;
 
   return (
     <div className="desk:max-w-3xl desk:mx-auto px-4 pt-4 space-y-3">
+      {falha && <FalhaCarga dadosAntigos onTentar={() => load({ silencioso: true })} />}
       <p className="text-sm text-gray-500">
         Sugere a categoria pelo nome do produto. Revise e <b>salve as marcadas</b>. Aceitar uma categoria nova preenche a classe quando estiver vazia.
       </p>
@@ -491,21 +517,23 @@ function MoverEtapa({ lotes, user, refreshKey, onChanged }) {
   const [visiveis, setVisiveis] = useState(60);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
+  const { buscar, falha } = useBuscaItens();
 
   // silencioso = veio do realtime: mantém a seleção atual (itens novos entram desmarcados)
   const load = useCallback(async ({ silencioso = false } = {}) => {
     if (!silencioso) { setItens(null); setSel(new Set()); setMsg(null); setVisiveis(60); }
     if (!origem) { setItens([]); return; }
-    const data = await fetchItens((q) => {
+    const data = await buscar((q) => {
       let qq = q.eq("status", origem);
       if (fLote === LOTE_SEM) qq = qq.is("lote", null);
       else if (fLote) qq = qq.eq("lote", Number(fLote));
       return qq;
     });
+    if (!data) return;
     setItens(data);
     if (silencioso) setSel((s) => manterSelecao(s, data));
     else setSel(new Set(data.map((i) => i.sku))); // tudo marcado por padrão
-  }, [origem, fLote]);
+  }, [origem, fLote, buscar]);
   useEffect(() => { load(); }, [load]);
   useRefreshSilencioso(refreshKey, () => load({ silencioso: true }), { pausado: busy });
 
@@ -561,7 +589,9 @@ function MoverEtapa({ lotes, user, refreshKey, onChanged }) {
         {lotes.map((l) => <option key={l.lote} value={String(l.lote)}>Lote {l.lote} — {l.referencia || ""}</option>)}
       </select>
 
-      {itens === null ? <Carregando /> : !itens.length ? (
+      {falha && <FalhaCarga dadosAntigos={itens !== null} onTentar={() => load({ silencioso: itens !== null })} />}
+
+      {itens === null ? !falha && <Carregando /> : !itens.length ? (
         <Vazio icon={ArrowLeftRight} texto={`Nenhum item em "${origemLabel}" com esse filtro.`} />
       ) : (
         <>
@@ -624,7 +654,8 @@ function Encaixotar({ user, params, refreshKey, onChanged }) {
   const [destino, setDestino] = useState(DESTINOS[0]);
   const [salaId, setSalaId] = useState("");
   const [apelido, setApelido] = useState("");
-  const [contagem, setContagem] = useState({}); // { [codigo]: nº de itens }
+  const [contagem, setContagem] = useState(null); // { [codigo]: nº de itens }; null = não lida
+  const [falhaContagem, setFalhaContagem] = useState(false);
   const [ondeEsta, setOndeEsta] = useState(false);
   const [salas, setSalas] = useState([]);
   const [scanInput, setScanInput] = useState("");
@@ -640,7 +671,9 @@ function Encaixotar({ user, params, refreshKey, onChanged }) {
     ]);
     setAbertas(ab);
     setFechadas(fe);
-    contarItensPorCaixa().then(setContagem).catch(() => {});
+    contarItensPorCaixa()
+      .then((c) => { setContagem(c); setFalhaContagem(false); })
+      .catch((e) => { console.error("conferência: contagem por caixa", e); setFalhaContagem(true); });
   }, []);
   useEffect(() => { loadAbertas(); }, [loadAbertas, refreshKey]);
   useEffect(() => { listarSalas().then(setSalas).catch(() => setSalas([])); }, []);
@@ -894,6 +927,8 @@ function Encaixotar({ user, params, refreshKey, onChanged }) {
         </div>
       )}
 
+      {falhaContagem && <FalhaCarga dadosAntigos={contagem !== null} onTentar={loadAbertas} />}
+
       {abertas === null ? <Carregando /> : !abertas.length ? (
         <Vazio icon={Package} texto="Nenhuma caixa aberta. Crie uma para começar." />
       ) : (
@@ -914,7 +949,7 @@ function Encaixotar({ user, params, refreshKey, onChanged }) {
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-sm font-bold text-gray-900">{c.codigo}</span>
                     <span className="text-[10px] font-bold uppercase bg-emerald-600 text-white rounded px-1.5 py-0.5">aberta</span>
-                    <span className="ml-auto text-xs font-semibold text-emerald-800">{contagem[c.codigo] || 0} item(ns)</span>
+                    <span className="ml-auto text-xs font-semibold text-emerald-800">{contagem ? contagem[c.codigo] || 0 : "?"} item(ns)</span>
                   </div>
                   {c.apelido && <p className="text-sm font-semibold text-gray-800 truncate">{c.apelido}</p>}
                   <p className="text-xs text-gray-500">{c.destino || "sem destino"}{c.local_fisico ? ` · ${c.local_fisico}` : ""}</p>
@@ -1062,15 +1097,16 @@ function Inventario({ lotes, user, refreshKey, onChanged }) {
   const [scanning, setScanning] = useState(false);
   const [msg, setMsg] = useState(null); // { tipo, texto }
   const [busy, setBusy] = useState(false);
+  const { buscar, falha } = useBuscaItens();
 
   // silencioso = veio do realtime (inclusive da própria conferência): atualiza sem piscar nem
   // voltar a lista para o topo a cada item conferido
   const load = useCallback(async ({ silencioso = false } = {}) => {
     if (!fLote) { setItens(null); return; }
     if (!silencioso) setItens(null);
-    const data = await fetchItens((q) => (fLote === LOTE_SEM ? q.is("lote", null) : q.eq("lote", Number(fLote))));
-    setItens(data);
-  }, [fLote]);
+    const data = await buscar((q) => (fLote === LOTE_SEM ? q.is("lote", null) : q.eq("lote", Number(fLote))));
+    if (data) setItens(data);
+  }, [fLote, buscar]);
   useEffect(() => { load(); }, [load]);
   useRefreshSilencioso(refreshKey, () => load({ silencioso: true }), { pausado: busy });
 
@@ -1126,10 +1162,12 @@ function Inventario({ lotes, user, refreshKey, onChanged }) {
         {lotes.map((l) => <option key={l.lote} value={String(l.lote)}>Lote {l.lote} — {l.referencia || ""}</option>)}
       </select>
 
+      {falha && fLote && itens !== null && <FalhaCarga dadosAntigos onTentar={() => load({ silencioso: true })} />}
+
       {!fLote ? (
         <Vazio icon={ScanLine} texto="Selecione um lote para iniciar a conferência física." />
       ) : itens === null ? (
-        <Carregando />
+        falha ? <FalhaCarga onTentar={() => load()} /> : <Carregando />
       ) : (
         <>
           <div className="bg-gray-900 rounded-2xl p-4 text-white">
@@ -1200,19 +1238,21 @@ function Pendencias({ lotes, onOpen, refreshKey }) {
   const [fLote, setFLote] = useState("");
   const [itens, setItens] = useState(null);
 
-  const buscar = useCallback(() => fetchItens((q) =>
-    fLote === LOTE_SEM ? q.is("lote", null) : fLote ? q.eq("lote", Number(fLote)) : q), [fLote]);
+  const { buscar, falha } = useBuscaItens();
+  const filtro = useCallback((q) =>
+    fLote === LOTE_SEM ? q.is("lote", null) : fLote ? q.eq("lote", Number(fLote)) : q, [fLote]);
+  const [tentativa, setTentativa] = useState(0);
   useEffect(() => {
     let cancelado = false;
     (async () => {
       setItens(null);
-      const data = await buscar();
-      if (!cancelado) setItens(data);
+      const data = await buscar(filtro);
+      if (!cancelado && data) setItens(data);
     })();
     return () => { cancelado = true; };
-  }, [buscar]);
+  }, [buscar, filtro, tentativa]);
   // realtime: atualiza sem esvaziar a lista (não perde a rolagem)
-  useRefreshSilencioso(refreshKey, () => { buscar().then(setItens).catch(() => {}); });
+  useRefreshSilencioso(refreshKey, () => { buscar(filtro).then((data) => { if (data) setItens(data); }); });
 
   const incompletos = itens
     ? itens.map((it) => ({ it, ...checarCompletude(it) })).filter((x) => !x.ok)
@@ -1227,8 +1267,10 @@ function Pendencias({ lotes, onOpen, refreshKey }) {
         {lotes.map((l) => <option key={l.lote} value={String(l.lote)}>Lote {l.lote} — {l.referencia || ""}</option>)}
       </select>
 
+      {falha && <FalhaCarga dadosAntigos={itens !== null} onTentar={() => setTentativa((t) => t + 1)} />}
+
       {itens === null ? (
-        <Carregando />
+        !falha && <Carregando />
       ) : !incompletos.length ? (
         <Vazio icon={CheckCircle2} texto="Nenhuma pendência de cadastro. Tudo pronto para exportar." />
       ) : (

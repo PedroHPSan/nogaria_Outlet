@@ -3,10 +3,11 @@ import { supabase } from "../lib/supabase";
 import { ALL_STATUS, fmtBRL, LOTE_SEM } from "../lib/model";
 import { CANAIS, checarCompletude, diagnosticarPorCanal, precoVenda, toCSV, baixarArquivo, COLUNAS, COLUNAS_MEDICAO, COLUNAS_AMAZON, unificarIguais, COL_SKUS_UNIFICADOS } from "../lib/export";
 import { pendenteMedida } from "../lib/medidas";
+import FalhaCarga from "../components/FalhaCarga";
+import { lerTodas } from "../lib/paginar";
 import { Download, Loader2, AlertTriangle, CheckCircle2, FileSpreadsheet, Ruler, ShoppingCart } from "lucide-react";
 
 const inputCls = "w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base bg-white focus:outline-none focus:ring-2 focus:ring-orange-500";
-const PAGE = 1000;
 
 export default function ExportScreen({ lotes, refreshKey }) {
   const [fLote, setFLote] = useState("");
@@ -15,29 +16,32 @@ export default function ExportScreen({ lotes, refreshKey }) {
   const [soCompletos, setSoCompletos] = useState(true);
   const [unificar, setUnificar] = useState(false); // produtos iguais → 1 publicação mãe
   const [itens, setItens] = useState(null); // null = carregando
+  const [falha, setFalha] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
 
-  // Carrega todos os itens que batem com os filtros (paginado: o PostgREST
-  // corta em 1.000 linhas, então acumulamos com .range() até trazer tudo).
+  // Carrega todos os itens que batem com os filtros (paginado; falha em qualquer página é falha da leitura).
   useEffect(() => {
     let cancelado = false;
     (async () => {
       setItens(null);
-      let data = [];
-      for (let from = 0; ; from += PAGE) {
-        let query = supabase.from("itens").select("*");
-        if (fLote === LOTE_SEM) query = query.is("lote", null);
-        else if (fLote) query = query.eq("lote", Number(fLote));
-        if (fStatus) query = query.eq("status", fStatus);
-        if (fCanal) query = query.eq("canal_principal", fCanal);
-        const { data: chunk, error } = await query.order("sku").range(from, from + PAGE - 1);
-        if (error || !chunk) break;
-        data = data.concat(chunk);
-        if (chunk.length < PAGE) break;
+      setFalha(false);
+      try {
+        const data = await lerTodas((de, ate) => {
+          let query = supabase.from("itens").select("*");
+          if (fLote === LOTE_SEM) query = query.is("lote", null);
+          else if (fLote) query = query.eq("lote", Number(fLote));
+          if (fStatus) query = query.eq("status", fStatus);
+          if (fCanal) query = query.eq("canal_principal", fCanal);
+          return query.order("sku").range(de, ate);
+        });
+        if (!cancelado) setItens(data);
+      } catch (e) {
+        console.error("exportação: leitura de itens", e);
+        if (!cancelado) setFalha(true);
       }
-      if (!cancelado) setItens(data);
     })();
     return () => { cancelado = true; };
-  }, [fLote, fStatus, fCanal, refreshKey]);
+  }, [fLote, fStatus, fCanal, refreshKey, tentativa]);
 
   // Separa em completos/incompletos e agrega os campos que mais faltam.
   // Com canal selecionado, "completo" = PRONTO para aquele canal (diagnosticarPorCanal,
@@ -144,7 +148,9 @@ export default function ExportScreen({ lotes, refreshKey }) {
         )}
       </div>
 
-      {!analise ? (
+      {falha ? (
+        <FalhaCarga onTentar={() => setTentativa((t) => t + 1)} />
+      ) : !analise ? (
         <div className="py-12 text-center"><Loader2 className="w-7 h-7 animate-spin text-orange-500 mx-auto" /></div>
       ) : (
         <>

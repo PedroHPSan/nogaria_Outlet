@@ -83,7 +83,8 @@ export async function alocarCaixaNaSala(codigoCaixa, salaCodigo, user) {
   const { data, error } = await supabase.from("caixas")
     .update({ sala_id: s }).eq("codigo", codigoCaixa).select().single();
   if (error) throw error;
-  await supabase.from("itens").update({ sala_id: s, upd_by: user?.email }).eq("caixa_id", codigoCaixa);
+  const { error: erroItens } = await supabase.from("itens").update({ sala_id: s, upd_by: user?.email }).eq("caixa_id", codigoCaixa);
+  if (erroItens) throw new Error(`A caixa mudou de sala, mas os itens dela não: ${erroItens.message}. Aloque de novo.`);
   // Dois eventos: um no histórico da caixa (para onde foi) e, quando entra numa sala,
   // outro no histórico da sala (o que chegou) — ambos com o usuário que movimentou.
   const eventos = [{ sku: codigoCaixa, acao: "caixa:sala", detalhe: s || "sem sala", usuario: user?.email }];

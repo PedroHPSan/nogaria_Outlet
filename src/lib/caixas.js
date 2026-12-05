@@ -7,6 +7,8 @@
 import { supabase } from "./supabase";
 import { pad3, STATUS_FORA_ESTOQUE_IN } from "./model";
 import { chegadaDetalhe } from "./caixasFormat";
+import { hojeISO } from "./datas";
+import { lerTodas } from "./paginar";
 
 export const CAIXA_STATUS = { ABERTA: "ABERTA", FECHADA: "FECHADA" };
 export const CAIXA_TIPO = { CAIXA: "CAIXA", MALA: "MALA" };
@@ -95,7 +97,8 @@ export async function atualizarCaixa(codigo, patch, user) {
     if ("destino" in patch) prop.destino = patch.destino || null;
     if ("sala_id" in patch) prop.sala_id = patch.sala_id || null;
     prop.upd_by = user?.email;
-    await supabase.from("itens").update(prop).eq("caixa_id", codigo);
+    const { error: erroItens } = await supabase.from("itens").update(prop).eq("caixa_id", codigo);
+    if (erroItens) throw new Error(`A caixa foi atualizada, mas os itens dela não: ${erroItens.message}. Salve de novo.`);
   }
   return data;
 }
@@ -119,14 +122,11 @@ export async function definirApelidoCaixa(codigo, apelido, user) {
 
 // Nº de itens em estoque por caixa: { [codigo]: n } (pagina por causa do corte de 1.000 do PostgREST).
 export async function contarItensPorCaixa() {
-  const PAGE = 1000, out = {};
-  for (let from = 0; ; from += PAGE) {
-    const { data } = await supabase.from("itens").select("caixa_id")
-      .not("caixa_id", "is", null).not("status", "in", STATUS_FORA_ESTOQUE_IN)
-      .order("sku").range(from, from + PAGE - 1);
-    for (const r of data || []) out[r.caixa_id] = (out[r.caixa_id] || 0) + 1;
-    if (!data || data.length < PAGE) break;
-  }
+  const linhas = await lerTodas((de, ate) => supabase.from("itens").select("caixa_id")
+    .not("caixa_id", "is", null).not("status", "in", STATUS_FORA_ESTOQUE_IN)
+    .order("sku").range(de, ate));
+  const out = {};
+  for (const r of linhas) out[r.caixa_id] = (out[r.caixa_id] || 0) + 1;
   return out;
 }
 
@@ -164,9 +164,9 @@ export async function itensDaCaixa(codigo) {
 
 // Registra a chegada (ex.: em Belém): grava `chegou_em`, opcionalmente `destino` e
 // `sala_id` (propagados aos itens da caixa) e evento `caixa:chegada`. `chegou_em`
-// aceita data retroativa (default: agora). A sala substitui o antigo local livre.
+// aceita data retroativa (default: hoje em Belém). A sala substitui o antigo local livre.
 export async function registrarChegada(codigo, { chegou_em, destino, sala_id }, user) {
-  const quando = chegou_em || new Date().toISOString();
+  const quando = chegou_em || hojeISO();
   const patchCaixa = { chegou_em: quando };
   const patchItens = { upd_by: user?.email };
   if (destino !== undefined) { const d = destino?.trim?.() || destino || null; patchCaixa.destino = d; patchItens.destino = d; }
@@ -174,7 +174,8 @@ export async function registrarChegada(codigo, { chegou_em, destino, sala_id }, 
   const { data, error } = await supabase.from("caixas")
     .update(patchCaixa).eq("codigo", codigo).select().single();
   if (error) throw error;
-  await supabase.from("itens").update(patchItens).eq("caixa_id", codigo);
+  const { error: erroItens } = await supabase.from("itens").update(patchItens).eq("caixa_id", codigo);
+  if (erroItens) throw new Error(`A chegada foi gravada na caixa, mas não nos itens dela: ${erroItens.message}. Registre de novo.`);
   await supabase.from("eventos").insert({
     sku: codigo, acao: "caixa:chegada", detalhe: chegadaDetalhe(quando, sala_id || null), usuario: user?.email,
   });
@@ -325,7 +326,9 @@ export async function concluirConferencia(rodada, itens, resultados, user) {
     total: r.total, conferidos: r.conferidos, faltando: r.faltando, avariados: r.avariados, sobrando: r.sobrando,
   }).eq("id", rodada.id).is("concluida_em", null);
   if (error) throw error;
-  await supabase.from("caixas").update({ conferida_em: agora, conferida_por: user?.email }).eq("codigo", rodada.caixa_id);
+  const { error: erroCaixa } = await supabase.from("caixas")
+    .update({ conferida_em: agora, conferida_por: user?.email }).eq("codigo", rodada.caixa_id);
+  if (erroCaixa) throw new Error(`Rodada concluída, mas a caixa não foi marcada como conferida: ${erroCaixa.message}. Tente de novo.`);
   await supabase.from("eventos").insert({
     sku: rodada.caixa_id, acao: "caixa:conferida", usuario: user?.email,
     detalhe: `rodada ${rodada.numero}: ${r.conferidos}/${r.total} ok · ${r.pendentes} pendente(s) · ${r.faltando} faltando · ${r.avariados} avariado(s) · ${r.sobrando} sobrando`,

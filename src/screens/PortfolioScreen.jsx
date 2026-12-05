@@ -9,6 +9,7 @@ import { precoVenda } from "../lib/export";
 import { primeirasFotos } from "../lib/fotos";
 import { listarCaixas } from "../lib/caixas";
 import { fmtBRL, ALL_STATUS, DESTINOS, LOTE_SEM } from "../lib/model";
+import FalhaCarga from "../components/FalhaCarga";
 
 // Motor de catálogo único: o mesmo modal usado em Itens → Selecionar e em Salas.
 const CatalogoRapidoModal = lazySeguro(() => import("../components/CatalogoRapidoModal"));
@@ -44,6 +45,8 @@ export default function PortfolioScreen({ refreshKey, onOpen, user, params, lote
   const [itens, setItens] = useState(null);     // resultado da busca (por item)
   const [fotos, setFotos] = useState({});       // { sku: url }
   const [loading, setLoading] = useState(true);
+  const [falha, setFalha] = useState(false);
+  const buscaDosItens = useRef(null); // filtros que produziram a lista em tela
   const [caixas, setCaixas] = useState([]);
   const [wpp, setWpp] = useState(null); // { sku, estado: "gerando" | "ok" | "erro", msg }
   const [catalogoAberto, setCatalogoAberto] = useState(false);
@@ -75,14 +78,24 @@ export default function PortfolioScreen({ refreshKey, onOpen, user, params, lote
 
   const buscar = useCallback(async () => {
     setLoading(true);
-    const lista = await listarItensCatalogo({
-      q, lote: fLote, classe: fClasse, status: fStatus, grupo: fGrupo, destino: fDestino,
-      caixaId: fCaixa, pendMedida: fPendMedida, semCaixa: fSemCaixa, semEtiq: fSemEtiq,
-      semClasse: fSemClasse, semFoto: fSemFoto,
-    });
-    setItens(lista);
-    setLoading(false);
-    primeirasFotos(lista.map((i) => i.sku)).then(setFotos);
+    try {
+      const lista = await listarItensCatalogo({
+        q, lote: fLote, classe: fClasse, status: fStatus, grupo: fGrupo, destino: fDestino,
+        caixaId: fCaixa, pendMedida: fPendMedida, semCaixa: fSemCaixa, semEtiq: fSemEtiq,
+        semClasse: fSemClasse, semFoto: fSemFoto,
+      });
+      setItens(lista);
+      setFalha(false);
+      buscaDosItens.current = buscar;
+      primeirasFotos(lista.map((i) => i.sku)).then(setFotos);
+    } catch (e) {
+      console.error("catálogo: leitura de itens", e);
+      // lista de outros filtros não pode passar por resultado destes
+      if (buscaDosItens.current !== buscar) setItens(null);
+      setFalha(true);
+    } finally {
+      setLoading(false);
+    }
   }, [q, fLote, fClasse, fStatus, fGrupo, fDestino, fCaixa, fPendMedida, fSemCaixa, fSemEtiq, fSemClasse, fSemFoto]);
 
   useEffect(() => {
@@ -211,8 +224,12 @@ export default function PortfolioScreen({ refreshKey, onOpen, user, params, lote
         </p>
       </div>
 
+      {falha && !loading && (
+        <div className="px-4 pt-3"><FalhaCarga dadosAntigos={itens !== null} onTentar={buscar} /></div>
+      )}
+
       {/* Galeria */}
-      {loading || itens === null ? (
+      {!loading && falha && itens === null ? null : loading || itens === null ? (
         <div className="py-16 text-center"><Loader2 className="w-7 h-7 animate-spin text-orange-500 mx-auto" /></div>
       ) : !total ? (
         <div className="text-center py-16 text-gray-400">

@@ -4,6 +4,8 @@ import { supabase } from "../lib/supabase";
 import { ALL_STATUS, CLASSE_STYLE, fmtBRL, statusIdx, LOTE_SEM, foraDoEstoque } from "../lib/model";
 import { pendenteMedida } from "../lib/medidas";
 import { carregarResultadoLotes } from "../lib/vendas";
+import FalhaCarga from "../components/FalhaCarga";
+import { lerTodas } from "../lib/paginar";
 import CustoLoteModal from "../components/CustoLoteModal";
 import CustosGlobaisModal from "../components/CustosGlobaisModal";
 import {
@@ -49,7 +51,10 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
   const [editandoCusto, setEditandoCusto] = useState(null); // lote (linha de `lotes`) em edição
   const [abaCusto, setAbaCusto] = useState("lote");
   const [stats, setStats] = useState(null);
+  const [falha, setFalha] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
   const [resultado, setResultado] = useState(null); // vw_lote_resultado (lucro realizado por lote)
+  const [falhaResultado, setFalhaResultado] = useState(false);
   const [throughput, setThroughput] = useState(null); // vw_throughput_dia (ritmo)
   const [prod, setProd] = useState(null);             // vw_produtividade_dia (equipe)
   const [fin, setFin] = useState(null);               // vw_precificacao_resumo (financeiro)
@@ -57,20 +62,22 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
   const [semSala, setSemSala] = useState(0);
 
   useEffect(() => {
+    let cancel = false;
     (async () => {
-      // Busca todos os itens (colunas leves) para agregar no cliente.
-      // O PostgREST limita cada resposta a 1.000 linhas, então paginamos
-      // com .range() até trazer tudo (senão o total trava em 1.000).
-      const PAGE = 1000;
-      let data = [];
-      for (let from = 0; ; from += PAGE) {
-        const { data: chunk, error } = await supabase
+      // Busca todos os itens (colunas leves) para agregar no cliente, paginando;
+      // falha em qualquer página mantém o painel anterior em vez de somar um total parcial.
+      let data;
+      try {
+        data = await lerTodas((de, ate) => supabase
           .from("itens").select("lote,grupo,classe,status,destino,preco_sugerido,valor_vendido,vendido_em,canal_venda,custo_direto,medidas_fonte,caixa_id,etiqueta_impressa,foto_feita")
-          .order("sku").range(from, from + PAGE - 1);
-        if (error || !chunk) break;
-        data = data.concat(chunk);
-        if (chunk.length < PAGE) break;
+          .order("sku").range(de, ate));
+      } catch (e) {
+        console.error("painel: leitura de itens", e);
+        if (!cancel) setFalha(true);
+        return;
       }
+      if (cancel) return;
+      setFalha(false);
       if (!data.length) return;
       const byStatus = {}, byClasse = {}, byLote = {}, byDestino = {}, byGrupo = {}, byCanal = {};
       let valSug = 0, valVendido = 0, pendMedida = 0, semCaixa = 0;
@@ -129,16 +136,17 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
         byGrupo, byCanal, nEstoque, valEstoque, nVendidos, semPreco, venda7, venda30,
       });
     })();
-  }, [refreshKey]);
+    return () => { cancel = true; };
+  }, [refreshKey, tentativa]);
 
-  // Resultado realizado por lote (view vw_lote_resultado). Silencioso se a view não existir.
+  // Resultado realizado por lote (view vw_lote_resultado). Falha mantém a leitura anterior e avisa.
   useEffect(() => {
     let cancel = false;
     carregarResultadoLotes()
-      .then((rows) => { if (!cancel) setResultado(rows.filter((r) => Number(r.n_vendidos) > 0)); })
-      .catch(() => { if (!cancel) setResultado([]); });
+      .then((rows) => { if (!cancel) { setResultado(rows.filter((r) => Number(r.n_vendidos) > 0)); setFalhaResultado(false); } })
+      .catch((e) => { console.error("painel: resultado por lote", e); if (!cancel) setFalhaResultado(true); });
     return () => { cancel = true; };
-  }, [refreshKey]);
+  }, [refreshKey, tentativa]);
 
   // Views de apoio do painel (ritmo, equipe, financeiro, caixas). Best-effort.
   useEffect(() => {
@@ -161,6 +169,8 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
     return () => { cancel = true; };
   }, [refreshKey]);
 
+  const tentarDeNovo = () => { setFalha(false); setTentativa((t) => t + 1); };
+  if (!stats && falha) return <div className="px-4 pt-4"><FalhaCarga onTentar={tentarDeNovo} /></div>;
   if (!stats) return <div className="py-20 text-center"><Loader2 className="w-7 h-7 animate-spin text-orange-500 mx-auto" /></div>;
 
   const catalogados = stats.total - (stats.byStatus["A_CATALOGAR"] || 0);
@@ -223,6 +233,7 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
 
   return (
     <div className="px-4 pt-4 pb-24 space-y-4 desk:px-0 desk:pb-8 desk:space-y-0 desk:columns-2 desk-xl:columns-3 desk:gap-4 desk:[&>*]:break-inside-avoid desk:[&>*]:mb-4">
+      {falha && <div className="desk:[column-span:all]"><FalhaCarga dadosAntigos onTentar={tentarDeNovo} /></div>}
       {/* Progresso geral da catalogação */}
       <div className="relative overflow-hidden bg-gradient-to-br from-brand to-brand-deep rounded-2xl p-5 text-white shadow-lg desk:[column-span:all]">
         <div className="pointer-events-none absolute -right-16 -top-20 w-52 h-52 rounded-full bg-[radial-gradient(circle,rgba(249,115,22,.4),rgba(249,115,22,0)_70%)]" />
@@ -377,6 +388,8 @@ export default function Dashboard({ lotes, onGoFiltered, refreshKey: refreshBrut
         className="w-full rounded-xl py-2.5 text-sm font-bold bg-white border border-gray-200 text-gray-700 shadow-sm">
         Destinos e locais de storage
       </button>
+
+      {falhaResultado && <div className="desk:[column-span:all]"><FalhaCarga dadosAntigos={!!resultado} onTentar={tentarDeNovo} /></div>}
 
       {resultado && resultado.length > 0 && (
         <div className="bg-white rounded-2xl border border-gray-200 p-4">

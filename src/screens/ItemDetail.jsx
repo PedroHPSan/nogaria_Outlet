@@ -8,7 +8,7 @@ import {
   ChevronLeft, ChevronRight, ZoomIn, Camera, AlertTriangle, ArrowRight, Trash2, Loader2, X, ScanLine, Barcode, Printer, Undo2, RefreshCw, Layers, Sparkles, ImageIcon, Check, CheckCircle2, Smartphone, Ruler, ExternalLink, Receipt, Package, Images, Star, Globe, Wand2, MessageCircle, ShoppingBag
 } from "lucide-react";
 import { buildProductLabel, genQrDataUrl } from "../lib/labels";
-import { enviarFoto, definirFotoPrincipal } from "../lib/fotos";
+import { enviarFoto, apagarFoto, definirFotoPrincipal } from "../lib/fotos";
 import { avisosSubstituicao } from "../lib/catalogarStats";
 import { registrarVenda, marcarEntregue } from "../lib/vendas";
 import { usePodeEstornarVenda, usePodeGerirVenda, MSG_SO_BARBARA_ESTORNO, MSG_SO_GESTOR_VENDA } from "../lib/permissoes";
@@ -482,10 +482,14 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
     }
   };
 
-  const apagarFoto = async (foto) => {
-    await supabase.storage.from("fotos-produtos").remove([foto.storage_path]);
-    await supabase.from("fotos").delete().eq("id", foto.id);
-    setFotos((f) => f.filter((x) => x.id !== foto.id));
+  const removerFoto = async (foto) => {
+    try {
+      await apagarFoto(foto);
+      setFotos((f) => f.filter((x) => x.id !== foto.id));
+    } catch (e) {
+      console.error("ficha: apagar foto", it.sku, e);
+      alert("Não foi possível apagar a foto. Tente novamente.");
+    }
   };
 
   // Define a foto como principal (capa do catálogo/anúncio). Recarrega para que
@@ -935,7 +939,7 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
                 <button onClick={(e) => { e.stopPropagation(); setEditandoFoto(f); }} className="absolute bottom-0.5 right-0.5 bg-violet-600/90 rounded-full p-0.5" title="Editar / remover fundo">
                   <Wand2 className="w-3 h-3 text-white" />
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); apagarFoto(f); }} className="absolute top-0.5 right-0.5 bg-black/60 rounded-full p-0.5" title="Apagar foto">
+                <button onClick={(e) => { e.stopPropagation(); removerFoto(f); }} className="absolute top-0.5 right-0.5 bg-black/60 rounded-full p-0.5" title="Apagar foto">
                   <X className="w-3 h-3 text-white" />
                 </button>
                 {i === 0 ? (

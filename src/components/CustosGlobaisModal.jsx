@@ -6,6 +6,7 @@ import {
   TIPOS_EXTRA, REGRAS_RATEIO, BASES_GLOBAL, globalVazio, validarGlobal, soErros, descreverGlobal, emTexto,
   listarGlobais, salvarGlobal, removerGlobal, listarExcecoes, definirExcecao,
 } from "../lib/custeio";
+import { hojeISO } from "../lib/datas";
 import { usePodeGerirVenda, MSG_SO_GESTOR_CADASTRO } from "../lib/permissoes";
 
 const inputCls = "w-full rounded-lg border border-gray-300 px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-orange-500";
@@ -60,7 +61,7 @@ export default function CustosGlobaisModal({ lotes = [], onClose, onSaved }) {
           {!gestor && <p className="text-xs text-gray-500">{MSG_SO_GESTOR_CADASTRO}</p>}
 
           {!form && (<>
-            {gestor && <button onClick={() => { setMsgs([]); setExcecoes([]); setForm({ ...globalVazio(), vigencia_inicio: new Date().toISOString().slice(0, 10) }); }}
+            {gestor && <button onClick={() => { setMsgs([]); setExcecoes([]); setForm({ ...globalVazio(), vigencia_inicio: hojeISO() }); }}
               className="w-full flex items-center justify-center gap-2 rounded-xl py-2.5 font-bold bg-orange-500 text-white"><Plus className="w-4 h-4" /> Novo custo global</button>}
             {lista === null && <Loader2 className="w-5 h-5 animate-spin text-orange-500" />}
             {lista && lista.length === 0 && <p className="text-sm text-gray-500">Nenhum custo global cadastrado.</p>}

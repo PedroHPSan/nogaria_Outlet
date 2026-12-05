@@ -37,6 +37,19 @@ export async function primeirasFotos(skus) {
   return out;
 }
 
+// Remoção de arquivo que nenhuma linha referencia: a falha só deixa lixo no storage.
+async function removerArquivo(path) {
+  const { error } = await supabase.storage.from(BUCKET).remove([path]);
+  if (error) console.error("fotos: arquivo órfão no storage", path, error);
+}
+
+// Apaga a linha antes do arquivo: se a linha não sair, a foto continua inteira.
+export async function apagarFoto(foto) {
+  const { error } = await supabase.from("fotos").delete().eq("id", foto.id);
+  if (error) throw error;
+  await removerArquivo(foto.storage_path);
+}
+
 // Envia uma foto de um item para o storage e registra em `fotos`. Retorna a linha
 // criada já com `url` assinada. Sufixo aleatório evita colisão em envios rápidos.
 export async function enviarFoto(sku, file, ordem = 0) {
@@ -44,7 +57,11 @@ export async function enviarFoto(sku, file, ordem = 0) {
   const path = `${sku}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
   if (error) throw error;
-  const { data: nova } = await supabase.from("fotos").insert({ sku, storage_path: path, ordem }).select().single();
+  const { data: nova, error: erroLinha } = await supabase.from("fotos").insert({ sku, storage_path: path, ordem }).select().single();
+  if (erroLinha) {
+    await removerArquivo(path); // sem a linha, o arquivo ficaria órfão
+    throw erroLinha;
+  }
   const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrl(path, 3600);
   return { ...nova, url: signed?.signedUrl };
 }
@@ -60,7 +77,8 @@ export async function definirFotoPrincipal(sku, fotoId) {
 
 // Marca o item como fotografado (foto_feita = true) sem mexer no status.
 export async function marcarFotoFeita(sku) {
-  await supabase.from("itens").update({ foto_feita: true }).eq("sku", sku);
+  const { error } = await supabase.from("itens").update({ foto_feita: true }).eq("sku", sku);
+  if (error) throw error;
 }
 
 // Replica as fotos de um item para outro (usado ao desmembrar em várias unidades).
@@ -84,6 +102,10 @@ export async function copiarFotos(skuOrigem, skuDestino) {
     if (ie) { await supabase.storage.from(BUCKET).remove([novoPath]); continue; } // evita órfão
     n++;
   }
-  if (n) await supabase.from("itens").update({ foto_feita: true }).eq("sku", skuDestino);
+  // As fotos já foram copiadas: falhar na marcação não pode zerar a contagem devolvida.
+  if (n) {
+    try { await marcarFotoFeita(skuDestino); }
+    catch (e) { console.error("fotos: item não marcado como fotografado", skuDestino, e); }
+  }
   return n;
 }

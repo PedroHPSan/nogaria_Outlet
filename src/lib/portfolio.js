@@ -8,6 +8,7 @@ import { precoVenda } from "./export.js";
 import { fmtBRL, STATUS_FORA_ESTOQUE } from "./model.js";
 import { tamanhoLabel, ordenarTamanhos, tamanhoEU } from "./tamanhos.js";
 import { escapeHtml } from "./html.js";
+import { lerTodas } from "./paginar.js";
 
 // Reexporta os helpers de tamanho (agora em tamanhos.js) para manter a API antiga.
 export { tamanhoLabel, ordenarTamanhos, tamanhoEU } from "./tamanhos.js";
@@ -18,19 +19,13 @@ export const GRUPO_CALCADOS = "Calçados";
 // Status que NÃO entram num portfólio de estoque disponível (fonte única).
 const STATUS_FORA = STATUS_FORA_ESTOQUE;
 
-// Busca todos os calçados disponíveis (PostgREST corta em 1.000 linhas).
+// Busca todos os calçados disponíveis (paginado; erro em qualquer página é propagado).
 export async function listarCalcados({ incluirIndisponiveis = false } = {}) {
-  const PAGE = 1000;
-  let data = [];
-  for (let from = 0; ; from += PAGE) {
+  return lerTodas((de, ate) => {
     let q = supabase.from("itens").select("*").eq("grupo", GRUPO_CALCADOS);
     if (!incluirIndisponiveis) q = q.not("status", "in", `(${STATUS_FORA.join(",")})`);
-    const { data: chunk, error } = await q.order("tamanho").order("sku").range(from, from + PAGE - 1);
-    if (error || !chunk) break;
-    data = data.concat(chunk);
-    if (chunk.length < PAGE) break;
-  }
-  return data;
+    return q.order("tamanho").order("sku").range(de, ate);
+  });
 }
 
 // Lista ordenada de tamanhos distintos presentes nos itens.

@@ -53,8 +53,13 @@ export default function FotoQrScreen({ onClose, onOpenItem }) {
         const nova = await enviarFoto(item.sku, f, ordem++);
         novas.push(nova);
       }
-      await marcarFotoFeita(item.sku);
       setFotosSessao((p) => [...novas, ...p]);
+      try {
+        await marcarFotoFeita(item.sku);
+      } catch (e) {
+        console.error("foto por QR: marcar como fotografado", item.sku, e);
+        setErro("As fotos foram salvas, mas o item não foi marcado como fotografado.");
+      }
     } catch {
       setErro("Falha ao enviar a foto. Tente de novo.");
     } finally {
