@@ -1,8 +1,8 @@
 // Sacolas de WhatsApp: o que foi separado por cliente, o que falta pagar e entregar.
 // Regras em sacolasCore; operações em sacolas.js (pagar reaproveita confirmarVenda).
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { X, Loader2, Search, AlertTriangle, MessageCircle, Undo2 } from "lucide-react";
-import { listarSacolasComFinanceiro, tirarDaSacola, registrarPagamento, registrarEntrega, cancelarSacola, renovarSacola, concluirBaixa, liberarComSaldo, estornarPagamento, definirPlano } from "../lib/sacolas";
+import { X, Loader2, Search, AlertTriangle, MessageCircle, Undo2, ArrowRightLeft } from "lucide-react";
+import { listarSacolasComFinanceiro, tirarDaSacola, registrarPagamento, registrarEntrega, cancelarSacola, renovarSacola, concluirBaixa, liberarComSaldo, estornarPagamento, definirPlano, moverItem } from "../lib/sacolas";
 import { statusEfetivo } from "../lib/orcamentosCore";
 import { resumoSacolas, resumoDoDia, recebimentosDoDia, porCliente, linkCobranca, FORMAS_PAGAMENTO, FORMAS_COM_TAXA, PRAZOS_RENOVACAO, rotuloPrazo, totaisComDecisao, financeiroDaSacola, situacaoParcelas, gerarPlano, taxaLiquida } from "../lib/sacolasCore";
 import { promoVencida, pendentesDoErro } from "../lib/campanhasCore";
@@ -11,6 +11,7 @@ import { reservasDoBot } from "../lib/canais";
 import { usePodeGerirVenda, usePodeEstornarVenda } from "../lib/permissoes";
 import { devolverSacola, devolverItemDaSacola, resumoDevolucao, descricaoDevolucaoItem } from "../lib/devolucao";
 import EstornoVendaModal from "../components/EstornoVendaModal";
+import { ArrastarItens, SacolaSoltavel, AlcaItem, MoverItemModal } from "../components/MoverItemSacola";
 import { WA_API_ATIVA, eventoDaSacola, ROTULO_EVENTO, previaEnvio, enviarPelaApi, situacaoEnvios, rotuloEnvio } from "../lib/waEnvio";
 
 const COR = {
@@ -25,6 +26,11 @@ const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${Strin
 const maisDias = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const numBR = (v) => Number(String(v ?? "").replace(",", "."));
 const fmtData = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+// Só gestor tem arrastar-e-soltar (o contexto de arraste nem é montado para os demais).
+function Cartao({ gestor, sacola, aceita, className, children }) {
+  return gestor ? <SacolaSoltavel sacola={sacola} aceita={aceita} className={className}>{children}</SacolaSoltavel> : <div className={className}>{children}</div>;
+}
 
 export default function SacolasScreen({ user, onClose, onMudou }) {
   const [todas, setTodas] = useState(null);
@@ -43,6 +49,8 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
   const [dias, setDias] = useState({}); // id da sacola -> dias para reabrir/estender (padrão 3)
   const [previa, setPrevia] = useState(null); // { sacola, evento } — confirmação do envio pela API
   const [doBot, setDoBot] = useState(null); // reservas ativas do bot do WhatsApp
+  const [movendo, setMovendo] = useState(null); // { origem, sku, destino? } — confirmação de mover item
+  const abrirMover = (origem, sku, destino) => { if (destino?.id === origem.id) return; setErro(null); setMovendo({ origem, sku, destino }); };
   const [envios, setEnvios] = useState({}); // codigo -> situação dos envios (WhatsApp API)
 
   const carregar = useCallback(async () => {
@@ -167,6 +175,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
         ))}
         {filtro === "CLIENTES" && todas && clientes.length === 0 && <p className="text-sm text-gray-500 text-center mt-10">Nenhum cliente ainda.</p>}
         {todas && filtro !== "CLIENTES" && lista.length === 0 && !erro && <p className="text-sm text-gray-500 text-center mt-10">Nenhuma sacola aqui. Separe um item pela ficha dele (botão Separar).</p>}
+        <ArrastarItens ativo={gestor} onSoltar={abrirMover}>
         {lista.map((s) => {
           const ef = statusEfetivo(s);
           const f = financeiroDaSacola(s);
@@ -179,7 +188,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
           const wa = ef === "ABERTA" ? linkCobranca(s) : null;
           const ocup = ocupado === s.id;
           return (
-            <div key={s.id} className="bg-white rounded-xl border border-gray-200 p-3 space-y-2">
+            <Cartao key={s.id} sacola={s} aceita={ef === "ABERTA"} gestor={gestor} className="bg-white rounded-xl border border-gray-200 p-3 space-y-2">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-gray-900 truncate">{s.cliente_nome || s.cliente_whatsapp || "Sem cliente"}</span>
                 <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${f.situacao === "PARCIAL" && ef === "ABERTA" ? "bg-orange-100 text-orange-700" : COR[ef]}`}>{rotuloSt}</span>
@@ -189,6 +198,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
               <ul className="text-xs text-gray-700 space-y-0.5">
                 {s.itens.map((i) => (
                   <li key={i.sku} className="flex items-center gap-2">
+                    {gestor && ef === "ABERTA" && <AlcaItem sacola={s} item={i} />}
                     <span className="truncate">{i.produto} <span className="font-mono text-gray-400">({i.sku})</span>
                       {Number(i.preco_cheio) > Number(i.preco) && <span className="ml-1 text-[10px] font-bold text-red-600">PROMO{i.campanha_nome ? ` · ${i.campanha_nome}` : ""}</span>}
                       {promoVencida(i) && ef === "ABERTA" && <span className="ml-1 text-[10px] font-bold text-amber-700">promo encerrada: decidir no pagamento</span>}
@@ -197,6 +207,11 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
                     {estornaVenda && (ef === "VENDIDO" || ef === "ENTREGUE") && (
                       <button disabled={ocup} aria-label={`Devolver ${i.sku}`} title="Devolver só este item (estorno)" onClick={() => setDevolvendo({ sacola: s, pago: f.pago, sku: i.sku })}>
                         <Undo2 className="w-3.5 h-3.5 text-red-400" />
+                      </button>
+                    )}
+                    {gestor && ef === "ABERTA" && (
+                      <button disabled={ocup} aria-label={`Mover ${i.sku}`} title="Mover para outra sacola" onClick={() => abrirMover(s, i.sku)}>
+                        <ArrowRightLeft className="w-3.5 h-3.5 text-orange-500" />
                       </button>
                     )}
                     {gestor && (ef === "ABERTA" || ef === "EXPIRADO") && (
@@ -303,10 +318,16 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
                 ); })}
                 {ocup && <Loader2 className="w-4 h-4 animate-spin text-orange-500 self-center" />}
               </div>
-            </div>
+            </Cartao>
           );
         })}
+        </ArrastarItens>
       </div>
+      {movendo && (
+        <MoverItemModal pedido={movendo} sacolas={todas || []} ocupado={ocupado === movendo.origem.id} erro={erro}
+          onFechar={() => { setMovendo(null); setErro(null); }}
+          onConfirmar={(destinoId) => agir(movendo.origem, async () => { await moverItem(movendo.origem.id, movendo.sku, destinoId); setMovendo(null); })} />
+      )}
       {devolvendo?.sku && (
         <EstornoVendaModal titulo={`Devolver ${devolvendo.sku} da sacola ${devolvendo.sacola.codigo}`}
           descricao={descricaoDevolucaoItem(devolvendo.sacola, devolvendo.sku)}

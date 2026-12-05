@@ -122,6 +122,14 @@ export async function tirarDaSacola(sacola, sku) {
   return data;
 }
 
+// Gestor: move um item para outra sacola a pagar; `destinoId` nulo cria uma sacola nova para o mesmo cliente.
+// Tudo numa transação no banco (RPC sacola_mover_item): a reserva troca de sacola sem ser liberada.
+export async function moverItem(origemId, sku, destinoId = null) {
+  const { data, error } = await supabase.rpc("sacola_mover_item", { p_origem: origemId, p_sku: sku, p_destino: destinoId });
+  if (error) throw error;
+  return data;
+}
+
 // Recebimento (parcial ou total) de uma sacola. Fluxo:
 //  1. ABERTA: sacola_preparar_pagamento resolve itens cuja campanha já terminou (sem `manterPromo` recusa com
 //     DECISAO_CAMPANHA e a tela pergunta; true mantém a promoção, false cobra o preço cheio atual) e fecha o total.
