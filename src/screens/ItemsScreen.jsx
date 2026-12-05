@@ -12,6 +12,7 @@ import { LIMITE_ORCAMENTO } from "../lib/anuncio";
 import { alternarSelecao, marcarTodos, desmarcarTodos, todosSelecionados, selecionados } from "../lib/selecao";
 import { Search, Filter, ChevronRight, Box, Loader2, Printer, CheckSquare, Square, Boxes, X, Camera, Images, Ruler, Package, Sparkles, ShoppingCart, ClipboardList, FileText, BookOpen, Tag } from "lucide-react";
 import FotoInputs from "../components/FotoInputs";
+import FalhaCarga from "../components/FalhaCarga";
 
 // Lazy: a tela de etiquetas só carrega (qrcode/jspdf) ao imprimir.
 const LabelPrint = lazySeguro(() => import("../components/labels/LabelPrint"));
@@ -48,6 +49,8 @@ export default function ItemsScreen({ lotes, initialFilter, onOpen, refreshKey, 
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
+  const [falha, setFalha] = useState(null); // null | { reset }
+  const filtrosDosItens = useRef(null); // filtros que produziram a lista em tela
   const [viab, setViab] = useState({}); // sku -> viavel (de vw_precificacao); opcional, não bloqueia
   const [viasMap, setViasMap] = useState({}); // sku -> { vias, ultima } (controle de impressão)
   const [fotos, setFotos] = useState({}); // sku -> url da 1ª foto (miniatura)
@@ -207,9 +210,19 @@ export default function ItemsScreen({ lotes, initialFilter, onOpen, refreshKey, 
       query = query.or(`sku.ilike.%${t}%,produto.ilike.%${t}%,marca.ilike.%${t}%,modelo.ilike.%${t}%`);
     }
     query = query.order("sku").range(from, from + PAGE - 1);
-    const { data, count: c } = await query;
-    setCount(c || 0);
-    setItens((prev) => (reset ? data || [] : [...prev, ...(data || [])]));
+    const { data, count: c, error } = await query;
+    const filtros = JSON.stringify([q, fLote, fClasse, fStatus, fGrupo, fDestino, fPendMedida, fSemCaixa, fSemEtiq, fSemClasse, fSemFoto, fIaPreco, fAptoAmazon, fCaixa]);
+    if (error) {
+      console.error("itens: leitura da lista", error);
+      // lista de outros filtros não pode passar por resultado destes
+      if (reset && filtrosDosItens.current !== filtros) { setItens([]); setCount(0); }
+      setFalha({ reset });
+    } else {
+      filtrosDosItens.current = filtros;
+      setFalha(null);
+      setCount(c || 0);
+      setItens((prev) => (reset ? data || [] : [...prev, ...(data || [])]));
+    }
     setLoading(false);
   }, [q, fLote, fClasse, fStatus, fGrupo, fDestino, fPendMedida, fSemCaixa, fSemEtiq, fSemClasse, fSemFoto, fIaPreco, fAptoAmazon, fCaixa, page]);
 
@@ -380,7 +393,7 @@ export default function ItemsScreen({ lotes, initialFilter, onOpen, refreshKey, 
         <div className="flex items-center justify-between mt-2">
           <div>
             <p className="text-xs text-gray-400">
-              {count.toLocaleString("pt-BR")} itens
+              {falha && !itens.length ? "—" : count.toLocaleString("pt-BR")} itens
               {selectMode && ` · ${selected.size} selecionado(s)`}
             </p>
             {!selectMode && (
@@ -415,6 +428,10 @@ export default function ItemsScreen({ lotes, initialFilter, onOpen, refreshKey, 
             )}
           </div>
         </div>
+        {/* dentro do cabeçalho fixo: continua visível com a lista rolada */}
+        {falha && !loading && (
+          <div className="mt-2"><FalhaCarga dadosAntigos={itens.length > 0} onTentar={() => buscar(falha.reset)} /></div>
+        )}
       </div>
 
       <FotoInputs ref={fotoRef} onFiles={aoSelecionarFoto} />
@@ -514,12 +531,12 @@ export default function ItemsScreen({ lotes, initialFilter, onOpen, refreshKey, 
           );
         })}
         {loading && <div className="py-6 text-center desk:col-span-full"><Loader2 className="w-6 h-6 animate-spin text-orange-500 mx-auto" /></div>}
-        {!loading && itens.length < count && (
+        {!loading && !falha && itens.length < count && (
           <button onClick={carregarMais} className="w-full py-3 text-sm font-semibold text-orange-600 desk:col-span-full">
             Carregar mais ({(count - itens.length).toLocaleString("pt-BR")} restantes)
           </button>
         )}
-        {!loading && !itens.length && (
+        {!loading && !falha && !itens.length && (
           <div className="text-center py-16 text-gray-400 desk:col-span-full">
             <Box className="w-10 h-10 mx-auto mb-2 opacity-40" />
             <p className="text-sm">Nenhum item com esses filtros.</p>
