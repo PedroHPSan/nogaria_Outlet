@@ -12,7 +12,7 @@ import { enviarFoto, definirFotoPrincipal } from "../lib/fotos";
 import { avisosSubstituicao } from "../lib/catalogarStats";
 import { registrarVenda, marcarEntregue } from "../lib/vendas";
 import { usePodeEstornarVenda, MSG_SO_BARBARA_ESTORNO } from "../lib/permissoes";
-import { devolverItem, resumoDevolucao } from "../lib/devolucao";
+import { devolverItem, resumoDevolucao, buscarSacolaDaDevolucao, descricaoDevolucaoItem } from "../lib/devolucao";
 import EstornoVendaModal from "../components/EstornoVendaModal";
 import { moverEtapa, desmembrarItem, aplicarProdutoACatalogar, contarACatalogarDoLote, testeObrigatorio, registrarSemTeste, propagarCategoriaIrmaos, propagarEnriquecimentoIrmaos } from "../lib/conferencia";
 import { MEDIDAS_FONTE, fonteLabel, estimarPorCategoria, registrarMedida } from "../lib/medidas";
@@ -92,7 +92,7 @@ function Field({ label, children }) {
 export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClose, onSaved }) {
   const [it, setIt] = useState({ ...item });
   const estornaVenda = usePodeEstornarVenda(); // devolver venda ao estoque: só a Bárbara
-  const [devolvendo, setDevolvendo] = useState(false);
+  const [devolvendo, setDevolvendo] = useState(null); // { descricao } do modal de estorno
   const [fotos, setFotos] = useState([]);
   const [buscaWeb, setBuscaWeb] = useState(false);
   const [editandoFoto, setEditandoFoto] = useState(null); // foto em edição (remover fundo)
@@ -246,7 +246,15 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
     if (!prev) return;
     if (it.status === "VENDIDO" || it.status === "ENTREGUE") {
       if (!estornaVenda) { alert(MSG_SO_BARBARA_ESTORNO); return; }
-      setDevolvendo(true);
+      // a prévia é carregada antes de abrir, para o valor a estornar aparecer antes da confirmação
+      try {
+        const sacola = await buscarSacolaDaDevolucao(it.sku);
+        setDevolvendo({ descricao: sacola ? descricaoDevolucaoItem(sacola, it.sku)
+          : `Devolve este item vendido${it.pedido_ref ? ` (pedido ${it.pedido_ref})` : ""}.` });
+      } catch (e) {
+        console.error("prévia do estorno", it.sku, e);
+        setDevolvendo({ descricao: "Não foi possível calcular a prévia do estorno. Se o item saiu numa sacola, confira o valor na tela de Sacolas antes de confirmar." });
+      }
       return;
     }
     if (!window.confirm(`Voltar este item para "${prev.label}"?`)) return;
@@ -264,7 +272,7 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
     const r = await devolverItem(it.sku, motivo, recebido);
     const { data: fresco } = await supabase.from("itens").select("*").eq("sku", it.sku).single();
     setIt((p) => ({ ...p, ...(fresco || { status: "PRONTO" }) }));
-    setDevolvendo(false);
+    setDevolvendo(null);
     onSaved();
     alert(resumoDevolucao(r));
   };
@@ -1316,8 +1324,8 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
         )}
         {devolvendo && (
           <EstornoVendaModal titulo={`Estornar a venda de ${it.sku}`}
-            descricao={`Devolve este item vendido${it.pedido_ref ? ` (pedido ${it.pedido_ref})` : ""}. Se foi vendido numa sacola/orçamento, só ele sai de lá e o excedente do pagamento é estornado.`}
-            entregue={it.status === "ENTREGUE"} onFechar={() => setDevolvendo(false)} onConfirmar={confirmarDevolucao} />
+            descricao={devolvendo.descricao}
+            entregue={it.status === "ENTREGUE"} onFechar={() => setDevolvendo(null)} onConfirmar={confirmarDevolucao} />
         )}
         <div className="flex gap-2">
           {prev && (

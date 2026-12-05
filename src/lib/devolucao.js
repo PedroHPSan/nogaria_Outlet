@@ -35,4 +35,18 @@ export async function devolverItemDaSacola(orcamentoId, sku, motivo, recebidoFis
   return data;
 }
 
-export { resumoDevolucao, previaDevolucaoItem } from "./devolucaoCore.js";
+// Sacola/orçamento vendido do item, com os pagamentos, para a prévia do estorno. Lê o `pedido_ref` do banco (o mesmo que
+// a RPC usa, não o campo editado na tela). null = venda avulsa ou sacola em status que a RPC não devolve.
+export async function buscarSacolaDaDevolucao(sku) {
+  const item = await supabase.from("itens").select("pedido_ref").eq("sku", sku).single();
+  if (item.error) throw item.error;
+  if (!item.data.pedido_ref) return null;
+  const orc = await supabase.from("orcamentos").select("*").eq("codigo", item.data.pedido_ref).maybeSingle();
+  if (orc.error) throw orc.error;
+  if (!orc.data || !["VENDIDO", "ENTREGUE"].includes(orc.data.status)) return null;
+  const pag = await supabase.from("orcamento_pagamentos").select("*").eq("orcamento_id", orc.data.id);
+  if (pag.error) throw pag.error;
+  return { ...orc.data, pagamentos: pag.data };
+}
+
+export { resumoDevolucao, descricaoDevolucaoItem } from "./devolucaoCore.js";
