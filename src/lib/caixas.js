@@ -8,6 +8,7 @@ import { supabase } from "./supabase";
 import { pad3, STATUS_FORA_ESTOQUE_IN } from "./model";
 import { chegadaDetalhe } from "./caixasFormat";
 import { hojeISO } from "./datas";
+import { lerTodas } from "./paginar";
 
 export const CAIXA_STATUS = { ABERTA: "ABERTA", FECHADA: "FECHADA" };
 export const CAIXA_TIPO = { CAIXA: "CAIXA", MALA: "MALA" };
@@ -120,14 +121,11 @@ export async function definirApelidoCaixa(codigo, apelido, user) {
 
 // Nº de itens em estoque por caixa: { [codigo]: n } (pagina por causa do corte de 1.000 do PostgREST).
 export async function contarItensPorCaixa() {
-  const PAGE = 1000, out = {};
-  for (let from = 0; ; from += PAGE) {
-    const { data } = await supabase.from("itens").select("caixa_id")
-      .not("caixa_id", "is", null).not("status", "in", STATUS_FORA_ESTOQUE_IN)
-      .order("sku").range(from, from + PAGE - 1);
-    for (const r of data || []) out[r.caixa_id] = (out[r.caixa_id] || 0) + 1;
-    if (!data || data.length < PAGE) break;
-  }
+  const linhas = await lerTodas((de, ate) => supabase.from("itens").select("caixa_id")
+    .not("caixa_id", "is", null).not("status", "in", STATUS_FORA_ESTOQUE_IN)
+    .order("sku").range(de, ate));
+  const out = {};
+  for (const r of linhas) out[r.caixa_id] = (out[r.caixa_id] || 0) + 1;
   return out;
 }
 

@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { supabase } from "../lib/supabase";
 import { moverEtapa } from "../lib/conferencia";
+import FalhaCarga from "../components/FalhaCarga";
+import { lerTodas } from "../lib/paginar";
 import { ALL_STATUS, LOTE_SEM, DESTINOS, filtrarStatusItens, fmtBRL } from "../lib/model";
 import {
   COLUNAS_PLANILHA, COLUNAS_PADRAO, COLUNAS_FIXAS, GRUPOS_COLUNAS, CLASSES,
@@ -15,7 +17,6 @@ import {
 } from "lucide-react";
 
 const inputCls = "w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base bg-white focus:outline-none focus:ring-2 focus:ring-orange-500";
-const PAGE = 1000;
 const CHAVE_LS = "nogaria:planilha:colunas"; // preferência de colunas por navegador
 const PASSO_LINHAS = 60;                     // renderiza aos poucos; o export leva tudo
 
@@ -54,6 +55,7 @@ export default function PlanilhaScreen({ lotes, params, user, onOpen, refreshKey
   const [visiveis, setVisiveis] = useState(lerColunasSalvas);
   const [ordem, setOrdem] = useState({ key: "sku", dir: "asc" });
   const [itens, setItens] = useState(null); // null = carregando
+  const [falha, setFalha] = useState(false);
   const [limite, setLimite] = useState(PASSO_LINHAS);
   const [edicao, setEdicao] = useState(null); // { sku, key, valor }
   const [salvando, setSalvando] = useState(null); // sku em gravação
@@ -69,27 +71,29 @@ export default function PlanilhaScreen({ lotes, params, user, onOpen, refreshKey
     [params]
   );
 
-  // Busca TODOS os itens que batem com os filtros (paginado: o PostgREST corta
-  // em 1.000 linhas). A tela renderiza aos poucos, mas o export precisa do total.
+  // Busca TODOS os itens que batem com os filtros (paginado; falha em qualquer página é
+  // falha da leitura). A tela renderiza aos poucos, mas o export precisa do total.
   useEffect(() => {
     let cancelado = false;
     (async () => {
       setItens(null);
-      let data = [];
-      for (let from = 0; ; from += PAGE) {
-        let query = supabase.from("itens").select("*");
-        if (fLote === LOTE_SEM) query = query.is("lote", null);
-        else if (fLote) query = query.eq("lote", Number(fLote));
-        query = filtrarStatusItens(query, fStatus, { incluirFora }); // separados contam como vendidos
-        if (fClasse) query = query.eq("classe", fClasse);
-        if (fGrupo) query = query.eq("grupo", fGrupo);
-        if (fDestino) query = query.eq("destino", fDestino);
-        const { data: parte, error } = await query.order("sku").range(from, from + PAGE - 1);
-        if (error || !parte) break;
-        data = data.concat(parte);
-        if (parte.length < PAGE) break;
+      setFalha(false);
+      try {
+        const data = await lerTodas((de, ate) => {
+          let query = supabase.from("itens").select("*");
+          if (fLote === LOTE_SEM) query = query.is("lote", null);
+          else if (fLote) query = query.eq("lote", Number(fLote));
+          query = filtrarStatusItens(query, fStatus, { incluirFora }); // separados contam como vendidos
+          if (fClasse) query = query.eq("classe", fClasse);
+          if (fGrupo) query = query.eq("grupo", fGrupo);
+          if (fDestino) query = query.eq("destino", fDestino);
+          return query.order("sku").range(de, ate);
+        });
+        if (!cancelado) { setItens(data); setLimite(PASSO_LINHAS); }
+      } catch (e) {
+        console.error("planilha: leitura de itens", e);
+        if (!cancelado) setFalha(true);
       }
-      if (!cancelado) { setItens(data); setLimite(PASSO_LINHAS); }
     })();
     return () => { cancelado = true; };
   }, [fLote, fStatus, fClasse, fGrupo, fDestino, incluirFora, recarga]);
@@ -221,7 +225,7 @@ export default function PlanilhaScreen({ lotes, params, user, onOpen, refreshKey
           </button>
           <button onClick={() => setRecarga((r) => r + 1)} aria-label="Atualizar"
             className="px-3 rounded-xl border border-gray-300 bg-white text-gray-600">
-            <RefreshCw className={`w-4 h-4 ${itens === null ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-4 h-4 ${itens === null && !falha ? "animate-spin" : ""}`} />
           </button>
         </div>
 
@@ -301,7 +305,7 @@ export default function PlanilhaScreen({ lotes, params, user, onOpen, refreshKey
       {/* Resumo + exportação */}
       <div className="px-4 pt-3 flex items-center justify-between text-sm">
         <p className="text-gray-600">
-          {itens === null ? "Carregando…" : (
+          {falha ? "Não carregado" : itens === null ? "Carregando…" : (
             <>
               <b className="text-gray-900">{lista.length.toLocaleString("pt-BR")}</b> produto(s)
               {lista.length ? <> · {fmtBRL(totalVenda)} em venda</> : null}
@@ -325,7 +329,9 @@ export default function PlanilhaScreen({ lotes, params, user, onOpen, refreshKey
 
       {/* Grade */}
       <div className="mt-3 border-y border-gray-200 bg-white overflow-auto max-h-[62vh]">
-        {itens === null ? (
+        {falha ? (
+          <div className="p-4"><FalhaCarga onTentar={() => setRecarga((r) => r + 1)} /></div>
+        ) : itens === null ? (
           <div className="py-16 text-center"><Loader2 className="w-7 h-7 animate-spin text-orange-500 mx-auto" /></div>
         ) : !lista.length ? (
           <div className="py-16 text-center text-gray-400">
