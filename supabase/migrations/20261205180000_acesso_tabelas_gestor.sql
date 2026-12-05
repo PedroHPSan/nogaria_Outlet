@@ -37,7 +37,8 @@ create trigger trg_so_gestor before update or delete on public.lotes
 
 -- 3) Eventos: qualquer um inclui; alterar e excluir, só gestor ----------------------------------------------------------
 -- Na troca de SKU (atribuirLote) o próprio banco religa o histórico (em cascata, depth > 1). Não há exceção para o
--- cliente mover eventos: histórico de caixa, sala ou item excluído não pode ser pendurado em outra peça.
+-- cliente mover eventos. Alcance: operador não edita nem apaga evento existente. Não garante atribuição: incluir evento
+-- para qualquer SKU segue livre, e peça criada com o SKU de uma excluída herda o histórico dela.
 create or replace function public.eventos_so_cresce() returns trigger
 language plpgsql set search_path = public as $$
 begin
@@ -53,6 +54,16 @@ create trigger trg_eventos_so_cresce before update or delete on public.eventos
 create or replace function public.eventos_segue_sku() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  -- Operador só renomeia para SKU de peça ainda sem histórico: senão juntaria (e depois levaria) o histórico de uma
+  -- caixa, sala ou item excluído. 23505 faz o atribuirLote tentar o número seguinte.
+  if not public.pode_gerir_venda() then
+    if old.sku !~ '^NOG-([0-9]+|SL)-[0-9]+$' or new.sku !~ '^NOG-[0-9]+-[0-9]+$' then
+      raise exception '% → %: troca de SKU fora do padrão NOG-lote-número.', old.sku, new.sku using errcode = '42501';
+    end if;
+    if exists (select 1 from eventos where sku = new.sku) then
+      raise exception '%: este SKU já tem histórico.', new.sku using errcode = '23505';
+    end if;
+  end if;
   update eventos set sku = new.sku where sku = old.sku;
   return null;
 end $$;
