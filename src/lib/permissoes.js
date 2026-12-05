@@ -26,6 +26,8 @@ export function usePodeGerirVenda() {
 }
 
 export const MSG_SO_GESTOR_PRECO = "Só Bárbara e Valentina podem alterar o preço de venda depois do cadastro.";
+export const MSG_SO_GESTOR_CADASTRO = "Só Bárbara, Valentina e Pedro podem alterar este cadastro.";
+export const MSG_SO_GESTOR_VENDA = "Só Bárbara, Valentina e Pedro alteram o valor de uma venda já registrada.";
 export const MSG_SO_GESTOR_SEPARACAO = "Só Bárbara e Valentina podem cancelar a separação do item.";
 
 // Estorno de venda (devolução): só quem tem gestores_venda.pode_estornar (hoje só a Bárbara; a Valentina NÃO).
