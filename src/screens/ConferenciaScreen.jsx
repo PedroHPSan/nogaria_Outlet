@@ -205,6 +205,7 @@ function DefinirLote({ lotes, user, refreshKey, onChanged }) {
       await load();
     } catch (e) {
       setErro("Erro ao atribuir: " + (e.message || e));
+      await load({ silencioso: true }); // parte dos itens pode já ter SKU novo
     } finally {
       setBusy(false);
     }

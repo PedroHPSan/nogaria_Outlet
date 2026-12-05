@@ -31,16 +31,21 @@ export async function atribuirLote(skuAntigo, lote, user) {
   let novoSku = buildSku(loteN, seq);
   let ok = false, lastErr = null;
   for (let i = 0; i < 6; i++) {
-    const { error } = await supabase
-      .from("itens").update({ sku: novoSku, lote: loteN, upd_by: user.email }).eq("sku", skuAntigo);
-    if (!error) { ok = true; break; }
+    const { data, error } = await supabase
+      .from("itens").update({ sku: novoSku, lote: loteN, upd_by: user.email }).eq("sku", skuAntigo).select("sku");
+    if (!error) {
+      // nenhuma linha: o SKU já mudou (lista velha); seguir moveria o histórico para um SKU sem item
+      if (!data?.length) throw new Error(`Item ${skuAntigo} não encontrado. Atualize a lista.`);
+      ok = true; break;
+    }
     lastErr = error;
     if (error.code === "23505") { seq++; novoSku = buildSku(loteN, seq); } // colisão de SKU
     else break;
   }
   if (!ok) throw lastErr || new Error("Falha ao atribuir o lote.");
 
-  await supabase.from("eventos").update({ sku: novoSku }).eq("sku", skuAntigo);
+  const { error: erroHistorico } = await supabase.from("eventos").update({ sku: novoSku }).eq("sku", skuAntigo);
+  if (erroHistorico) throw new Error(`O item agora é ${novoSku}, mas o histórico ficou em ${skuAntigo}: ${erroHistorico.message}`);
   await supabase.from("eventos").insert({
     sku: novoSku, acao: "lote:atribuido", detalhe: `${skuAntigo} → ${novoSku}`, usuario: user.email,
   });

@@ -97,7 +97,8 @@ export async function atualizarCaixa(codigo, patch, user) {
     if ("destino" in patch) prop.destino = patch.destino || null;
     if ("sala_id" in patch) prop.sala_id = patch.sala_id || null;
     prop.upd_by = user?.email;
-    await supabase.from("itens").update(prop).eq("caixa_id", codigo);
+    const { error: erroItens } = await supabase.from("itens").update(prop).eq("caixa_id", codigo);
+    if (erroItens) throw new Error(`A caixa foi atualizada, mas os itens dela não: ${erroItens.message}. Salve de novo.`);
   }
   return data;
 }
@@ -173,7 +174,8 @@ export async function registrarChegada(codigo, { chegou_em, destino, sala_id }, 
   const { data, error } = await supabase.from("caixas")
     .update(patchCaixa).eq("codigo", codigo).select().single();
   if (error) throw error;
-  await supabase.from("itens").update(patchItens).eq("caixa_id", codigo);
+  const { error: erroItens } = await supabase.from("itens").update(patchItens).eq("caixa_id", codigo);
+  if (erroItens) throw new Error(`A chegada foi gravada na caixa, mas não nos itens dela: ${erroItens.message}. Registre de novo.`);
   await supabase.from("eventos").insert({
     sku: codigo, acao: "caixa:chegada", detalhe: chegadaDetalhe(quando, sala_id || null), usuario: user?.email,
   });
@@ -324,7 +326,9 @@ export async function concluirConferencia(rodada, itens, resultados, user) {
     total: r.total, conferidos: r.conferidos, faltando: r.faltando, avariados: r.avariados, sobrando: r.sobrando,
   }).eq("id", rodada.id).is("concluida_em", null);
   if (error) throw error;
-  await supabase.from("caixas").update({ conferida_em: agora, conferida_por: user?.email }).eq("codigo", rodada.caixa_id);
+  const { error: erroCaixa } = await supabase.from("caixas")
+    .update({ conferida_em: agora, conferida_por: user?.email }).eq("codigo", rodada.caixa_id);
+  if (erroCaixa) throw new Error(`Rodada concluída, mas a caixa não foi marcada como conferida: ${erroCaixa.message}. Tente de novo.`);
   await supabase.from("eventos").insert({
     sku: rodada.caixa_id, acao: "caixa:conferida", usuario: user?.email,
     detalhe: `rodada ${rodada.numero}: ${r.conferidos}/${r.total} ok · ${r.pendentes} pendente(s) · ${r.faltando} faltando · ${r.avariados} avariado(s) · ${r.sobrando} sobrando`,
