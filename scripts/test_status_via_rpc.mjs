@@ -50,4 +50,16 @@ const escritaOrc = src.flatMap(([p, txt]) =>
 ok(escritaOrc.length === 0, `nenhuma escrita direta em orcamentos${escritaOrc.length ? " — " + escritaOrc.join(", ") : ""}`);
 ok(/rpc\("sacola_separar"/.test(lib["src/lib/sacolas.js"]), "separar → RPC sacola_separar");
 ok(/rpc\("orcamento_criar"/.test(lib["src/lib/orcamentos.js"]) && /rpc\("orcamento_transicao"/.test(lib["src/lib/orcamentos.js"]), "criar/mudar etapa → RPCs orcamento_criar / orcamento_transicao");
+
+// #196: colunas de venda e custo de itens só por RPC (item_venda_detalhes / item_custo_definir)
+console.log("colunas de venda e custo de itens só por RPC");
+const PROTEGIDAS = /\b(valor_vendido|taxa_venda|frete_pago|pedido_ref|valor_vendido_eur|cotacao_eur_brl|cotacao_eur_em|custo_direto)\s*:/;
+const patchFicha = lib["src/screens/ItemDetail.jsx"].match(/const patch = \{([\s\S]*?)\n {4}\};/);
+ok(patchFicha && !PROTEGIDAS.test(patchFicha[1]), "ficha: o patch direto de itens não leva colunas de venda nem custo");
+ok(/salvarDetalhesVenda\(it\.sku, venda\)/.test(lib["src/screens/ItemDetail.jsx"]), "ficha grava a venda por salvarDetalhesVenda");
+ok(/CAMPOS_VENDA\.includes\(campo\)/.test(lib["src/screens/PlanilhaScreen.jsx"]), "planilha desvia colunas de venda para a RPC");
+const inlineItens = src.flatMap(([p, txt]) => [...txt.matchAll(/from\("itens"\)\s*\.(update|insert)\(\{([^}]*)\}/g)]
+  .filter((m) => PROTEGIDAS.test(m[2])).map(() => p));
+ok(inlineItens.length === 0, `nenhum update/insert inline de itens com coluna protegida${inlineItens.length ? " — " + inlineItens.join(", ") : ""}`);
+ok(/rpc\("item_venda_detalhes"/.test(lib["src/lib/vendas.js"]) && /rpc\("item_custo_definir"/.test(lib["src/lib/custeio.js"]), "RPCs item_venda_detalhes / item_custo_definir em uso");
 console.log(`\n${n} asserções OK`);

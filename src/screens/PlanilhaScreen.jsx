@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { supabase } from "../lib/supabase";
 import { moverEtapa } from "../lib/conferencia";
+import { CAMPOS_VENDA, salvarDetalhesVenda } from "../lib/vendas";
 import FalhaCarga from "../components/FalhaCarga";
 import { lerTodas } from "../lib/paginar";
 import { ALL_STATUS, LOTE_SEM, DESTINOS, filtrarStatusItens, fmtBRL } from "../lib/model";
@@ -173,7 +174,13 @@ export default function PlanilhaScreen({ lotes, params, user, onOpen, refreshKey
     }
     const corpo = { ...patch, upd_by: user?.email };
 
-    const { data, error } = await supabase.from("itens").update(corpo).eq("sku", it.sku).select().single();
+    // Colunas de venda só pela RPC item_venda_detalhes (#196); as demais, direto.
+    let data, error;
+    if (CAMPOS_VENDA.includes(campo)) {
+      try { data = await salvarDetalhesVenda(it.sku, patch); } catch (e) { error = e; }
+    } else {
+      ({ data, error } = await supabase.from("itens").update(corpo).eq("sku", it.sku).select().single());
+    }
     setSalvando(null);
     if (error) { setMsg({ tom: "erro", texto: `Erro ao salvar: ${error.message}` }); return; }
     setItens((arr) => (arr || []).map((x) => (x.sku === it.sku ? data : x)));

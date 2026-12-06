@@ -66,6 +66,12 @@ $PSQL < $MIG4 || { echo "FALHA: RPCs de orçamento não são idempotentes (2ª a
 $PSQL -c "truncate orcamento_pagamentos, reservas, eventos, orcamentos, itens cascade;" || exit 1
 OUT="$OUT
 $($PSQL -A -t -F' | ' < scripts/sql/test_orcamentos_rpcs.sql 2>&1)"
+MIG5=supabase/migrations/20261207110000_itens_venda_rpcs.sql
+$PSQL < $MIG5 || { echo "FALHA ao aplicar as RPCs de item"; exit 1; }
+$PSQL < $MIG5 || { echo "FALHA: RPCs de item não são idempotentes (2ª aplicação)"; exit 1; }
+$PSQL -c "truncate orcamento_pagamentos, reservas, eventos, orcamentos, itens cascade;" || exit 1
+OUT="$OUT
+$($PSQL -A -t -F' | ' < scripts/sql/test_itens_venda_rpcs.sql 2>&1)"
 echo "$OUT"
 echo "$OUT" | grep -qE "^FAIL|ERROR" && { echo "HÁ FALHAS"; exit 1; }
 echo "$OUT" | grep -q "^PASS" || { echo "nenhum PASS (teste não executou)"; exit 1; }
