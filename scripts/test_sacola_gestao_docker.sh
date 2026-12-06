@@ -72,17 +72,14 @@ $PSQL < $MIG5 || { echo "FALHA: RPCs de item não são idempotentes (2ª aplica�
 $PSQL -c "truncate orcamento_pagamentos, reservas, eventos, orcamentos, itens cascade;" || exit 1
 OUT="$OUT
 $($PSQL -A -t -F' | ' < scripts/sql/test_itens_venda_rpcs.sql 2>&1)"
-# contrair (#196): revoga a escrita direta; os fluxos por RPC precisam seguir verdes depois dela
-MIG6=supabase/migrations/20261207120000_revoga_escrita_direta_vendas.sql
-$PSQL < $MIG6 || { echo "FALHA ao aplicar a revogação"; exit 1; }
-$PSQL < $MIG6 || { echo "FALHA: revogação não é idempotente (2ª aplicação)"; exit 1; }
+# trilha de eventos (#196); a revogação da escrita direta (contrair) vem em PR separado, depois do front novo no ar
 MIG7=supabase/migrations/20261207130000_trilha_eventos_autoria.sql
 $PSQL < $MIG7 || { echo "FALHA ao aplicar a trilha"; exit 1; }
 $PSQL < $MIG7 || { echo "FALHA: trilha não é idempotente (2ª aplicação)"; exit 1; }
-for T in test_trilha_eventos test_revoga_escrita_vendas test_orcamentos_rpcs test_itens_venda_rpcs test_sacola_gestao_itens test_sacola_pagar; do
+for T in test_trilha_eventos test_orcamentos_rpcs test_itens_venda_rpcs test_sacola_gestao_itens test_sacola_pagar; do
   $PSQL -c "truncate orcamento_pagamentos, reservas, eventos, orcamentos, itens, lotes, campanhas, campanha_itens cascade;" || exit 1
   OUT="$OUT
-$($PSQL -A -t -F' | ' < scripts/sql/$T.sql 2>&1 | sed "s/^PASS | /PASS | [após revogar] /; s/^FAIL | /FAIL | [após revogar] /")"
+$($PSQL -A -t -F' | ' < scripts/sql/$T.sql 2>&1 | sed "s/^PASS | /PASS | [após trilha] /; s/^FAIL | /FAIL | [após trilha] /")"
 done
 echo "$OUT"
 echo "$OUT" | grep -qE "^FAIL|ERROR" && { echo "HÁ FALHAS"; exit 1; }

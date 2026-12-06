@@ -1,6 +1,6 @@
 -- Colunas de venda e de custo de `itens` só por RPC (#196, parte 2 de 3 — EXPANDIR): a ficha, a planilha e o custo da
 -- peça passam a gravar valor vendido, taxa, frete, nº do pedido, venda em euro/cotação e custo direto por RPCs
--- SECURITY DEFINER. A revogação da escrita direta dessas colunas vem em 20261207120000, depois do front novo no ar.
+-- SECURITY DEFINER. A revogação da escrita direta dessas colunas vem em PR próprio, depois do front novo no ar.
 -- Regras:
 --  · Valor, taxa, frete, euro e nº do pedido: as mesmas de hoje (gatilhos itens_guarda_valor_vendido e
 --    itens_guarda_pedido_ref, que leem o papel do JWT e seguem valendo dentro da RPC).
@@ -74,6 +74,6 @@ end $$;
 revoke all on function public.item_custo_definir(text, numeric) from public, anon, service_role;
 grant execute on function public.item_custo_definir(text, numeric) to authenticated;
 
--- ROLLBACK (manual; só enquanto 20261207120000 não foi aplicada):
+-- ROLLBACK (manual; só enquanto a revogação da escrita direta não foi aplicada):
 --   drop function if exists public.item_venda_detalhes(text, jsonb);
 --   drop function if exists public.item_custo_definir(text, numeric);

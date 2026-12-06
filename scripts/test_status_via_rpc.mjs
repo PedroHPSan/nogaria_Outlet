@@ -43,7 +43,7 @@ ok(/moverEtapa\(it\.sku, destino/.test(lib["src/screens/ConferenciaScreen.jsx"])
 ok(/moverEtapa\(it\.sku, patch\.status/.test(lib["src/screens/PlanilhaScreen.jsx"]), "planilha muda status por moverEtapa");
 ok(/foraDoEstoque\(item\.status\)/.test(lib["src/lib/conferencia.js"]), "desmembrar não copia status final");
 
-// #196: orcamentos só por RPC (a escrita direta é revogada no banco em 20261207120000)
+// #196: orcamentos só por RPC (a revogação da escrita direta no banco vem em PR separado, depois do front novo no ar)
 console.log("orçamentos e sacolas só por RPC");
 const escritaOrc = src.flatMap(([p, txt]) =>
   /from\("orcamentos"\)(\s|\n)*\.(insert|update|delete|upsert)\(/.test(txt) ? [p] : []);

@@ -1,7 +1,7 @@
 -- Orçamentos e sacolas só por RPC (#196, parte 1 de 3 — EXPANDIR): as escritas que o app fazia direto na tabela
 -- `orcamentos` (criar orçamento, separar item na sacola, enviar, reservar, cancelar, confirmar venda, entregar) passam a
--- ter RPCs SECURITY DEFINER, cada uma numa só transação. A revogação da escrita direta vem em migration separada
--- (20261207120000), aplicada só depois de o front novo estar no ar.
+-- ter RPCs SECURITY DEFINER, cada uma numa só transação. A revogação da escrita direta vem em migration separada,
+-- em PR próprio, aplicada só depois de o front novo estar no ar.
 -- Quem pode o quê NÃO muda: os gatilhos de guarda (orcamentos_guarda_dados, _cancelamento, _saldo, _exclusao, ...) leem o
 -- papel do JWT (pode_gerir_venda) e continuam valendo dentro das RPCs. As RPCs só tiram a escrita do cliente e juntam
 -- passos que antes eram várias chamadas (e um "desfazer" manual quando a reserva falhava).
@@ -161,7 +161,7 @@ end $$;
 revoke all on function public.orcamento_transicao(uuid, text, text) from public, anon, service_role;
 grant execute on function public.orcamento_transicao(uuid, text, text) to authenticated;
 
--- ROLLBACK (manual; só depois de reverter o front para a escrita direta e enquanto 20261207120000 não foi aplicada):
+-- ROLLBACK (manual; só depois de reverter o front para a escrita direta e enquanto a revogação da escrita direta não foi aplicada):
 --   drop function if exists public.orcamento_transicao(uuid, text, text);
 --   drop function if exists public.orcamento_criar(jsonb, text, text, numeric, text, text);
 --   drop function if exists public.sacola_separar(jsonb, text, text, uuid, text);
