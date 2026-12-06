@@ -57,7 +57,7 @@ async function salvarCusteioLegado({ lote, form, diretosAlterados }) {
   const entradas = Object.entries(diretosAlterados);
   for (let i = 0; i < entradas.length; i += 20) {
     const res = await Promise.all(entradas.slice(i, i + 20).map(([sku, v]) =>
-      supabase.from("itens").update({ custo_direto: toNum(v), upd_by: email }).eq("sku", sku)));
+      supabase.rpc("item_custo_definir", { p_sku: sku, p_valor: toNum(v) })));
     const falha = res.find((r) => r.error);
     if (falha) throw falha.error;
   }
@@ -94,8 +94,8 @@ export async function salvarCustoItem({ lote, item, valor }) {
   if (v == null || v < 0) throw new Error("Informe um valor válido.");
   if (!lote) throw new Error("Esta peça não tem lote.");
   if (lote.custo_origem === "composto") {
-    const { data: u } = await supabase.auth.getUser();
-    const r = await supabase.from("itens").update({ custo_direto: v, upd_by: u?.user?.email || null }).eq("sku", item.sku);
+    // só pela RPC (#196): o banco confere que o lote é "por peça" para quem não é gestor
+    const r = await supabase.rpc("item_custo_definir", { p_sku: item.sku, p_valor: v });
     if (r.error) throw r.error;
     limparCache();
     return { convertido: false };

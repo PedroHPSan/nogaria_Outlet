@@ -10,7 +10,7 @@ import {
 import { buildProductLabel, genQrDataUrl } from "../lib/labels";
 import { enviarFoto, apagarFoto, definirFotoPrincipal } from "../lib/fotos";
 import { avisosSubstituicao } from "../lib/catalogarStats";
-import { registrarVenda, marcarEntregue } from "../lib/vendas";
+import { registrarVenda, marcarEntregue, salvarDetalhesVenda, vendaMudou } from "../lib/vendas";
 import { usePodeEstornarVenda, usePodeGerirVenda, MSG_SO_BARBARA_ESTORNO, MSG_SO_GESTOR_VENDA } from "../lib/permissoes";
 import { campoVendaTravado, euroTravado } from "../lib/vendaTrava";
 import { devolverItem, resumoDevolucao, buscarSacolaDaDevolucao, descricaoDevolucaoItem } from "../lib/devolucao";
@@ -519,15 +519,6 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
       // Nunca grava vazio (coluna obrigatória): mantém o nome atual se ficar em branco.
       produto: (it.produto || "").trim() || item.produto,
       foto_feita: it.foto_feita || fotos.length > 0, anuncio_feito: it.anuncio_feito,
-      // Venda: valor bruto + detalhe (canal real, taxa, frete, comprador, nº do pedido).
-      valor_vendido: it.valor_vendido || null,
-      canal_venda: it.canal_venda || null, taxa_venda: it.taxa_venda || null,
-      frete_pago: it.frete_pago || null, comprador: it.comprador?.trim() || null,
-      pedido_ref: it.pedido_ref?.trim() || null,
-      // Venda em euros (transferência na Espanha): valor recebido, cotação usada e quando.
-      valor_vendido_eur: it.valor_vendido_eur || null,
-      cotacao_eur_brl: it.valor_vendido_eur ? it.cotacao_eur_brl || null : null,
-      cotacao_eur_em: it.valor_vendido_eur ? it.cotacao_eur_em || null : null,
       obs: it.obs,
       // Categoria (casa com pricing_grupo p/ a âncora de preço)
       grupo: (it.grupo || "").trim() || null,
@@ -552,6 +543,21 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
       // `status` e os carimbos vendido_em/entregue_em NÃO entram aqui: a mudança de etapa passa pelas RPCs
       // (mover_etapa / baixar_venda / marcar_entregue) logo abaixo — o banco recusa status final gravado direto.
     };
+    // Venda: valor bruto + detalhe (canal real, taxa, frete, comprador, nº do pedido) e venda em euros (transferência
+    // na Espanha: valor recebido, cotação usada e quando). Só pela RPC item_venda_detalhes (#196).
+    const venda = {
+      valor_vendido: it.valor_vendido || null,
+      canal_venda: it.canal_venda || null, taxa_venda: it.taxa_venda || null,
+      frete_pago: it.frete_pago || null, comprador: it.comprador?.trim() || null,
+      pedido_ref: it.pedido_ref?.trim() || null,
+      valor_vendido_eur: it.valor_vendido_eur || null,
+      cotacao_eur_brl: it.valor_vendido_eur ? it.cotacao_eur_brl || null : null,
+      cotacao_eur_em: it.valor_vendido_eur ? it.cotacao_eur_em || null : null,
+    };
+    // A venda vai primeiro: se o banco recusar (ex.: só gestor muda valor já gravado), nada da ficha é gravado.
+    if (vendaMudou(venda, salvo)) {
+      try { await salvarDetalhesVenda(it.sku, venda); } catch (e) { alert("Erro ao salvar a venda (nada foi gravado): " + (e.message || e)); return; }
+    }
     const { data, error } = await supabase.from("itens").update(patch).eq("sku", it.sku).select().single();
     if (error) { alert("Erro ao salvar: " + error.message); return; }
     setSalvo(data);

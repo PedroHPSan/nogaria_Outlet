@@ -2,11 +2,8 @@
 // (origem 'whatsapp'). Pagar = recebimentos em `orcamento_pagamentos` (parcial, várias formas, crediário); só na
 // quitação os itens são baixados no banco (RPC sacola_pagar); na liberação por gestor com saldo, via confirmarVenda.
 import { supabase } from "./supabase";
-import { gerarSlug } from "./catalogoPublico";
 import { EMPRESA } from "./empresa";
-import { marcarEntregue } from "./vendas";
 import { listarOrcamentos, confirmarVenda, mudarStatus } from "./orcamentos";
-import { codigoOrcamento, proximoSeq, totais, prazoSacola } from "./orcamentosCore";
 import { sacolaDestino, adicionarItem, soDigitos, PRAZOS_RENOVACAO, FORMAS_COM_TAXA } from "./sacolasCore";
 
 export const listarSacolas = async (opts = {}) =>
@@ -30,14 +27,9 @@ export async function listarSacolasComFinanceiro(opts = {}) {
   return lista.map((s) => ({ ...s, pagamentos: pagamentos.get(s.id) || [], parcelas: parcelas.get(s.id) || [] }));
 }
 
-async function codigoNovo() {
-  const { data } = await supabase.from("orcamentos").select("codigo").order("codigo", { ascending: false }).limit(1);
-  return codigoOrcamento(proximoSeq(data?.[0]?.codigo || null));
-}
-
-// Separa 1 item para o cliente: cria a sacola (se não houver aberta) ou soma nela, e reserva
-// todos os itens dela até o prazo (RPC `reservar_itens`, atômica). Se a reserva falhar (item
-// separado por outra origem ou fora de estoque), desfaz a alteração na sacola.
+// Separa 1 item para o cliente numa só transação no banco (RPC sacola_separar): cria a sacola (se não houver aberta)
+// ou soma nela, e reserva todos os itens dela até o prazo. Se a reserva falhar (item separado por outra origem ou
+// fora de estoque), nada fica gravado.
 // Promoção vigente do item para a sacola (linha de precos_efetivos) ou null. O preço vem SEMPRE do servidor.
 // Item que o bot do WhatsApp já tinha reservado vale pelo momento do pedido (reservas.criado_em), não pelo de agora.
 export async function promoParaSacola(item) {
@@ -54,46 +46,13 @@ export async function promoParaSacola(item) {
 export async function separar(item, cliente, user, { sacolaId = null } = {}) {
   const sacolas = await listarSacolas({ status: "ABERTA" });
   const existente = sacolaDestino(sacolas, cliente, sacolaId);
-
-  const itens = adicionarItem(existente?.itens, item, await promoParaSacola(item));
-  const t = totais(itens, existente?.desconto_pct || 0);
-  const comPagamento = Number(existente?.valor_pago) > 0;  // com pagamento a separação não vence (só cancelamento expresso)
-  const validade = comPagamento ? existente.validade : prazoSacola();
-  let sacola = existente;
-  if (existente) {
-    const { data, error: e } = await supabase.from("orcamentos")
-      .update({ itens, total: t.total, validade, atualizado_em: new Date().toISOString() })
-      .eq("id", existente.id).select("*").single();
-    if (e) throw e;
-    sacola = data;
-  } else {
-    for (let tentativa = 0; tentativa < 3 && !sacola; tentativa++) {
-      const { data, error: e } = await supabase.from("orcamentos").insert({
-        codigo: await codigoNovo(), slug: gerarSlug(), status: "ABERTA", origem: "whatsapp",
-        itens, desconto_pct: 0, total: t.total, validade, criado_por: user?.email,
-        cliente_nome: cliente.nome?.trim() || null, cliente_whatsapp: soDigitos(cliente.whatsapp) || null,
-        vendedor_whatsapp: EMPRESA.whatsapp,
-      }).select("*").single();
-      if (!e) sacola = data;
-      else if (e.code !== "23505") throw e;
-    }
-    if (!sacola) throw new Error("Não foi possível gerar o código da sacola. Tente novamente.");
-  }
-  // A validade da sacola vale para todos os itens dela.
-  const { error: e2 } = await supabase.rpc("reservar_itens", {
-    p_skus: itens.map((i) => i.sku), p_canal: "whatsapp", p_origem_tipo: "sacola",
-    p_origem_ref: sacola.codigo, p_expira_em: comPagamento ? null : validade, p_user: user?.email,
+  const [snap] = adicionarItem([], item, await promoParaSacola(item));
+  const { data, error } = await supabase.rpc("sacola_separar", {
+    p_item: snap, p_cliente_nome: cliente.nome?.trim() || null, p_cliente_whatsapp: soDigitos(cliente.whatsapp) || null,
+    p_sacola_id: existente?.id ?? null, p_vendedor_whatsapp: EMPRESA.whatsapp,
   });
-  if (e2) {
-    if (existente) {
-      await supabase.from("orcamentos")
-        .update({ itens: existente.itens, total: existente.total, validade: existente.validade }).eq("id", existente.id);
-    } else {
-      await supabase.from("orcamentos").delete().eq("id", sacola.id);
-    }
-    throw e2;
-  }
-  return sacola;
+  if (error) throw error;
+  return data;
 }
 
 // Reabre uma sacola vencida ou estende o prazo de uma a pagar (RPC atômica renovar_sacola: trava a linha, reserva
@@ -182,8 +141,5 @@ export async function definirPlano(sacola, parcelas, user) {
   return data;
 }
 
-export async function registrarEntrega(sacola, user) {
-  for (const i of sacola.itens) await marcarEntregue(i.sku, user);
-  return mudarStatus(sacola, "ENTREGUE", { entregue_em: new Date().toISOString() });
-}
-
+// Marca a sacola e cada item dela como entregues, numa transação (RPC orcamento_transicao).
+export const registrarEntrega = (sacola) => mudarStatus(sacola, "ENTREGUE");
