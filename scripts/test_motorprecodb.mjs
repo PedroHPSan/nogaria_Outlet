@@ -11,7 +11,7 @@ const eq = (a, b, m) => { assert.equal(a, b, m); n++; console.log(`  ok  ${m}`);
 const perto = (a, b, t, m) => { assert.ok(Math.abs(a - b) <= t, `${m}: ${a} vs ${b}`); n++; console.log(`  ok  ${m}`); };
 
 // Cliente falso mínimo: from(t).select/range/eq/is/update/insert/upsert, thenable.
-function fake(db, { semPesoRateio = false } = {}) {
+function fake(db, { semPesoRateio = false, recusaUpdate = null } = {}) {
   return {
     from(t) {
       const st = { t, f: [], op: "select", cols: "*", rng: null };
@@ -25,6 +25,7 @@ function fake(db, { semPesoRateio = false } = {}) {
           return { data: rows.map((r) => ({ ...r })), error: null };
         }
         const alvo = tab.filter((r) => st.f.every(([k, v]) => r[k] === v));
+        if (st.op === "update" && recusaUpdate) return { data: null, error: recusaUpdate };
         if (st.op === "update") { alvo.forEach((r) => Object.assign(r, st.patch)); return { data: null, error: null }; }
         if (st.op === "insert") { tab.push(...[].concat(st.patch)); return { data: null, error: null }; }
         if (st.op === "upsert") { for (const row of st.patch) { const i = tab.findIndex((r) => r.sku === row.sku); i >= 0 ? Object.assign(tab[i], row) : tab.push({ ...row }); } return { data: null, error: null }; }
@@ -87,6 +88,12 @@ const aceita = await validarPreco({ sku: "C", preco: Math.ceil(piso) + 10, piso,
 eq(aceita.ok, true, "validar acima do piso é aceito");
 eq(db.itens[2].preco_aprovacao, "APROVADO", "grava preco_aprovacao=APROVADO");
 ok(db.eventos.some((e) => /preco:validado/.test(e.acao)), "registra evento de auditoria");
+const msgGatilho = "Preço abaixo do mínimo: só gestor de venda pode gravar.";
+db = novoDb(); usarCliente(fake(db, { recusaUpdate: { code: "42501", message: msgGatilho } })); limparCache();
+const negado = await validarPreco({ sku: "C", preco: Math.ceil(piso) + 10, piso, user: { email: "t@t" } });
+eq(negado.ok, false, "recusa do banco (42501) não vira sucesso");
+eq(negado.erro, msgGatilho, "devolve a mensagem do gatilho para a tela mostrar por item");
+eq(db.eventos.length, 0, "recusa do banco não registra evento de validação");
 
 console.log("snapshot ao fechar o lote");
 db = novoDb(); usarCliente(fake(db)); limparCache();
