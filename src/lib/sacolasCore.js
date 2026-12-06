@@ -68,8 +68,28 @@ export function mesmoCliente(sacola, { nome, whatsapp }) {
   return !!norm(nome) && norm(sacola.cliente_nome) === norm(nome);
 }
 
-export const sacolaAbertaDe = (sacolas, cliente, agora = new Date()) =>
-  (sacolas || []).find((s) => s.origem === "whatsapp" && statusEfetivo(s, agora) === "ABERTA" && mesmoCliente(s, cliente)) || null;
+export const sacolasAbertasDe = (sacolas, cliente, agora = new Date()) =>
+  (sacolas || []).filter((s) => s.origem === "whatsapp" && statusEfetivo(s, agora) === "ABERTA" && mesmoCliente(s, cliente));
+
+export const sacolaAbertaDe = (sacolas, cliente, agora = new Date()) => sacolasAbertasDe(sacolas, cliente, agora)[0] || null;
+
+// Escolha explícita de "sacola nova" ao separar (cliente com mais de uma sacola aberta).
+export const SACOLA_NOVA = "nova";
+
+// Sacola que recebe o item ao separar, ou null para criar uma nova.
+// `sacolaId`: id escolhido na tela, SACOLA_NOVA, ou vazio (só vale quando o cliente tem no máximo uma sacola aberta).
+// Com duas ou mais abertas e sem escolha, recusa: pegar a mais nova punha o item na sacola errada (#217).
+export function sacolaDestino(sacolas, cliente, sacolaId = null, agora = new Date()) {
+  if (sacolaId === SACOLA_NOVA) return null;
+  const abertas = sacolasAbertasDe(sacolas, cliente, agora);
+  if (sacolaId) {
+    const escolhida = abertas.find((s) => s.id === sacolaId);
+    if (!escolhida) throw new Error("A sacola escolhida não está mais aberta para este cliente. Escolha de novo.");
+    return escolhida;
+  }
+  if (abertas.length > 1) throw new Error("Este cliente tem mais de uma sacola aberta: escolha em qual separar.");
+  return abertas[0] || null;
+}
 
 // Acrescenta o item ao snapshot da sacola (idempotente por SKU). Recusa item sem preço de venda.
 // `promo` (linha de precos_efetivos) leva o preço da campanha vigente para o snapshot, com o "de" congelado.
