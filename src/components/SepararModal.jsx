@@ -1,14 +1,17 @@
 // "Separar para…": 1 item na sacola de um cliente (cria a sacola ou soma na aberta) e reserva.
+// Cliente com mais de uma sacola aberta: o vendedor escolhe em qual (ou "nova") antes de separar (#217).
 import React, { useEffect, useState } from "react";
 import { X, Loader2, AlertTriangle, ShoppingBag } from "lucide-react";
 import { separar, listarSacolas, promoParaSacola } from "../lib/sacolas";
 import { statusEfetivo } from "../lib/orcamentosCore";
+import { sacolasAbertasDe, SACOLA_NOVA } from "../lib/sacolasCore";
 import { fmtBRL } from "../lib/model";
 
 export default function SepararModal({ item, user, onClose, onFeito }) {
   const [nome, setNome] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [abertas, setAbertas] = useState([]);
+  const [sacolaId, setSacolaId] = useState(null); // sacola escolhida (id ou SACOLA_NOVA)
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState(null);
   const [feito, setFeito] = useState(null);
@@ -22,13 +25,20 @@ export default function SepararModal({ item, user, onClose, onFeito }) {
 
   useEffect(() => { promoParaSacola(item).then(setPromo).catch(() => {}); }, [item]);
 
-  const escolher = (s) => { setNome(s.cliente_nome || ""); setWhatsapp(s.cliente_whatsapp || ""); };
+  const escolher = (s) => { setNome(s.cliente_nome || ""); setWhatsapp(s.cliente_whatsapp || ""); setSacolaId(s.id); };
+
+  // Sacolas abertas do cliente digitado; a escolha só vale se ainda for uma delas (o nome/WhatsApp pode ter mudado).
+  const doCliente = (nome.trim() || whatsapp.trim()) ? sacolasAbertasDe(abertas, { nome, whatsapp }) : [];
+  const precisaEscolher = doCliente.length > 1;
+  const destino = sacolaId === SACOLA_NOVA ? (precisaEscolher ? SACOLA_NOVA : null)
+    : doCliente.some((s) => s.id === sacolaId) ? sacolaId : null;
 
   const confirmar = async () => {
     if (!nome.trim() && !whatsapp.trim()) { setErro("Informe o nome ou o WhatsApp do cliente."); return; }
+    if (precisaEscolher && !destino) { setErro("Este cliente tem mais de uma sacola aberta: escolha em qual separar."); return; }
     setSalvando(true); setErro(null);
     try {
-      const s = await separar(item, { nome, whatsapp }, user);
+      const s = await separar(item, { nome, whatsapp }, user, { sacolaId: destino });
       setFeito(s); onFeito?.(s);
     } catch (e) { setErro(e.message || String(e)); }
     finally { setSalvando(false); }
@@ -58,7 +68,7 @@ export default function SepararModal({ item, user, onClose, onFeito }) {
                 {abertas.map((s) => (
                   <button key={s.id} onClick={() => escolher(s)}
                     className="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-orange-50 text-orange-700 border border-orange-200">
-                    {s.cliente_nome || s.cliente_whatsapp} · {s.itens.length}
+                    {s.cliente_nome || s.cliente_whatsapp} · {s.codigo} · {s.itens.length}
                   </button>
                 ))}
               </div>
@@ -67,6 +77,19 @@ export default function SepararModal({ item, user, onClose, onFeito }) {
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
             <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="WhatsApp (com DDD) — opcional" inputMode="tel"
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
+            {precisaEscolher && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-gray-700">Este cliente tem {doCliente.length} sacolas abertas. Separar em:</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[...doCliente.map((s) => ({ id: s.id, rotulo: `${s.codigo} · ${s.itens.length} item(ns)` })), { id: SACOLA_NOVA, rotulo: "Sacola nova" }].map((o) => (
+                    <button key={o.id} type="button" onClick={() => setSacolaId(o.id)} aria-pressed={destino === o.id}
+                      className={`px-3 py-1 rounded-full text-xs font-semibold border ${destino === o.id ? "bg-orange-500 text-white border-orange-500" : "bg-white text-gray-700 border-gray-300"}`}>
+                      {o.rotulo}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {erro && <p className="text-sm text-red-600 flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {erro}</p>}
             <button onClick={confirmar} disabled={salvando}
               className="w-full rounded-xl py-3 font-bold bg-orange-500 text-white flex items-center justify-center gap-2 disabled:opacity-60">

@@ -7,7 +7,7 @@ import { EMPRESA } from "./empresa";
 import { marcarEntregue } from "./vendas";
 import { listarOrcamentos, confirmarVenda, mudarStatus } from "./orcamentos";
 import { codigoOrcamento, proximoSeq, totais, prazoSacola } from "./orcamentosCore";
-import { sacolaAbertaDe, adicionarItem, soDigitos, PRAZOS_RENOVACAO, FORMAS_COM_TAXA } from "./sacolasCore";
+import { sacolaDestino, adicionarItem, soDigitos, PRAZOS_RENOVACAO, FORMAS_COM_TAXA } from "./sacolasCore";
 
 export const listarSacolas = async (opts = {}) =>
   (await listarOrcamentos(opts)).filter((o) => o.origem === "whatsapp");
@@ -50,9 +50,10 @@ export async function promoParaSacola(item) {
   } catch { return null; }
 }
 
-export async function separar(item, cliente, user) {
+// `sacolaId`: sacola escolhida na tela (ou SACOLA_NOVA) quando o cliente tem mais de uma aberta — ver sacolaDestino.
+export async function separar(item, cliente, user, { sacolaId = null } = {}) {
   const sacolas = await listarSacolas({ status: "ABERTA" });
-  const existente = sacolaAbertaDe(sacolas, cliente);
+  const existente = sacolaDestino(sacolas, cliente, sacolaId);
 
   const itens = adicionarItem(existente?.itens, item, await promoParaSacola(item));
   const t = totais(itens, existente?.desconto_pct || 0);

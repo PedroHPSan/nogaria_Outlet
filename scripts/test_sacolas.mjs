@@ -1,7 +1,7 @@
 // Teste das regras puras da sacola de WhatsApp (sacolasCore + transições). Rode: npm run test:sacolas
 import assert from "node:assert/strict";
 import { podeTransitar, statusEfetivo, prazoSacola } from "../src/lib/orcamentosCore.js";
-import { PRAZOS_RENOVACAO, rotuloPrazo, mesmoCliente, sacolaAbertaDe, adicionarItem, removerItem, resumoSacolas, mensagemCobranca, linkCobranca, resumoDoDia, porCliente, financeiroDaSacola, previaMover, destinosPara, situacaoParcelas, proximaParcela, gerarPlano, taxaLiquida, recebimentosDoDia, FORMAS_PAGAMENTO } from "../src/lib/sacolasCore.js";
+import { PRAZOS_RENOVACAO, rotuloPrazo, mesmoCliente, sacolaAbertaDe, sacolasAbertasDe, sacolaDestino, SACOLA_NOVA, adicionarItem, removerItem, resumoSacolas, mensagemCobranca, linkCobranca, resumoDoDia, porCliente, financeiroDaSacola, previaMover, destinosPara, situacaoParcelas, proximaParcela, gerarPlano, taxaLiquida, recebimentosDoDia, FORMAS_PAGAMENTO } from "../src/lib/sacolasCore.js";
 
 const ok = (c, msg) => { assert.ok(c, msg); console.log(`  ok  ${msg}`); };
 const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); console.log(`  ok  ${msg}`); };
@@ -30,6 +30,19 @@ ok(mesmoCliente({ cliente_nome: "José" }, { nome: " jose " }), "sem WhatsApp, c
 ok(!mesmoCliente({ cliente_whatsapp: "5511999990000", cliente_nome: "Ana" }, { nome: "Ana", whatsapp: "5511888880000" }), "WhatsApp diferente = outra pessoa");
 eq(sacolaAbertaDe([sac({ status: "VENDIDO", cliente_nome: "Ana" }), sac({ cliente_nome: "Ana", codigo: "ORC-2" })], { nome: "Ana" }, agora)?.codigo, "ORC-2", "acha só sacola ABERTA");
 eq(sacolaAbertaDe([sac({ origem: "orcamento", cliente_nome: "Ana" })], { nome: "Ana" }, agora), null, "ignora orçamento comum");
+
+console.log("separar: escolha da sacola (#217)");
+// Lista como vem do banco: a mais nova primeiro (ORC-B), a antiga depois (ORC-A).
+const duas = [sac({ id: "b", codigo: "ORC-B", cliente_nome: "Ana" }), sac({ id: "a", codigo: "ORC-A", cliente_nome: "Ana" }), sac({ id: "c", codigo: "ORC-C", cliente_nome: "Bia" })];
+eq(sacolasAbertasDe(duas, { nome: "Ana" }, agora).map((s) => s.codigo), ["ORC-B", "ORC-A"], "lista todas as sacolas abertas do cliente");
+eq(sacolaDestino(duas, { nome: "Ana" }, "a", agora)?.codigo, "ORC-A", "duas abertas: o id escolhido (a antiga) recebe o item");
+eq(sacolaDestino(duas, { nome: "Ana" }, "b", agora)?.codigo, "ORC-B", "duas abertas: escolher a nova também funciona");
+eq(sacolaDestino(duas, { nome: "Ana" }, SACOLA_NOVA, agora), null, "\"nova\" cria sacola nova mesmo com abertas");
+assert.throws(() => sacolaDestino(duas, { nome: "Ana" }, null, agora), /mais de uma sacola aberta/); ok(true, "duas abertas sem escolha: recusa em vez de pegar a mais nova");
+assert.throws(() => sacolaDestino(duas, { nome: "Ana" }, "c", agora), /não está mais aberta/); ok(true, "id de sacola de outro cliente: recusa");
+assert.throws(() => sacolaDestino([sac({ id: "a", cliente_nome: "Ana", validade: "2026-10-27T00:00:00Z" }), sac({ id: "b", cliente_nome: "Ana" })], { nome: "Ana" }, "a", agora), /não está mais aberta/); ok(true, "id de sacola vencida: recusa");
+eq(sacolaDestino([duas[2]], { nome: "Bia" }, null, agora)?.codigo, "ORC-C", "uma aberta sem escolha: soma nela");
+eq(sacolaDestino([], { nome: "Ana" }, null, agora), null, "nenhuma aberta: cria sacola nova");
 
 console.log("itens");
 const it = { sku: "B", produto: "Fone", preco_ideal: 50 };
