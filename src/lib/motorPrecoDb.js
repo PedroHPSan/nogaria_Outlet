@@ -14,6 +14,7 @@ export const usarCliente = (c) => { sb = c; };
 
 const COLS = "sku, lote, produto, marca, modelo, grupo, estado, classe, status, cond_embalagem, canal_principal, destino, peso_kg, peso_real_kg, preco_ref_novo, preco_ref_usado, preco_ref_fonte, preco_ref_confianca, preco_novo_est, preco_ideal, preco_aprovacao, disponivel_desde";
 const TTL_MS = 60_000;
+const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const cache = { lotes: null, itens: new Map(), snap: new Map(), cfg: false };
 let colunaPeso = true; // vira false se a migration peso_rateio ainda não existe
 
@@ -206,7 +207,7 @@ export async function analisarItens(itens, params, { force = false } = {}) {
 export async function validarPreco({ sku, preco, piso, user, origem = "motor-v2", motivo = null }) {
   const p = Number(preco);
   if (!(p > 0)) return { ok: false, erro: "Preço inválido." };
-  if (Number(piso) > 0 && p < Number(piso)) return { ok: false, erro: `Abaixo do piso (R$ ${Number(piso).toFixed(2)}): não cobre custo e taxas.` };
+  if (Number(piso) > 0 && p < Number(piso)) return { ok: false, erro: `Abaixo do piso (${BRL.format(Number(piso))}): não cobre custo e taxas.` };
   const { error } = await sb.from("itens").update({
     preco_ideal: p, preco_aprovacao: "APROVADO", preco_aprovacao_motivo: motivo || origem, upd_by: user?.email,
   }).eq("sku", sku);
