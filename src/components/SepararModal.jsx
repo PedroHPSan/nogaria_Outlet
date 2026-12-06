@@ -1,6 +1,6 @@
 // "Separar para…": 1 item na sacola de um cliente (cria a sacola ou soma na aberta) e reserva.
 // Cliente com mais de uma sacola aberta: o vendedor escolhe em qual (ou "nova") antes de separar (#217).
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { X, Loader2, AlertTriangle, ShoppingBag } from "lucide-react";
 import { separar, listarSacolas, promoParaSacola } from "../lib/sacolas";
 import { statusEfetivo } from "../lib/orcamentosCore";
@@ -17,19 +17,20 @@ export default function SepararModal({ item, user, onClose, onFeito }) {
   const [feito, setFeito] = useState(null);
   const [promo, setPromo] = useState(null); // campanha vigente (preço vem do servidor)
 
-  const carregarAbertas = () => listarSacolas({ status: "ABERTA" })
+  const carregarAbertas = useCallback(() => listarSacolas({ status: "ABERTA" })
     .then((l) => setAbertas(l.filter((s) => statusEfetivo(s) === "ABERTA")))
-    .catch(() => {});
-  useEffect(() => { carregarAbertas(); }, []);
+    .catch(() => {}), []);
+  useEffect(() => { carregarAbertas(); }, [carregarAbertas]);
 
   useEffect(() => { promoParaSacola(item).then(setPromo).catch(() => {}); }, [item]);
 
   const escolher = (s) => { setNome(s.cliente_nome || ""); setWhatsapp(s.cliente_whatsapp || ""); setSacolaId(s.id); };
 
-  // Sacolas abertas do cliente digitado; a escolha só vale se ainda for uma delas (o nome/WhatsApp pode ter mudado).
+  // Sacolas abertas do cliente digitado; a escolha só vale se ainda for uma delas. Digitar outro cliente limpa a escolha;
+  // "Sacola nova" escolhida vale mesmo que, depois de recarregar, sobre só uma sacola aberta.
   const doCliente = (nome.trim() || whatsapp.trim()) ? sacolasAbertasDe(abertas, { nome, whatsapp }) : [];
   const precisaEscolher = doCliente.length > 1;
-  const destino = sacolaId === SACOLA_NOVA ? (precisaEscolher ? SACOLA_NOVA : null)
+  const destino = sacolaId === SACOLA_NOVA ? SACOLA_NOVA
     : doCliente.some((s) => s.id === sacolaId) ? sacolaId : null;
 
   const confirmar = async () => {
@@ -75,9 +76,9 @@ export default function SepararModal({ item, user, onClose, onFeito }) {
                 ))}
               </div>
             )}
-            <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do cliente" autoFocus
+            <input value={nome} onChange={(e) => { setNome(e.target.value); setSacolaId(null); }} placeholder="Nome do cliente" autoFocus
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
-            <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="WhatsApp (com DDD) — opcional" inputMode="tel"
+            <input value={whatsapp} onChange={(e) => { setWhatsapp(e.target.value); setSacolaId(null); }} placeholder="WhatsApp (com DDD) — opcional" inputMode="tel"
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
             {precisaEscolher && (
               <div className="space-y-1.5">

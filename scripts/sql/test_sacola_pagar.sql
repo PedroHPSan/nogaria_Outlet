@@ -84,6 +84,8 @@ do $$ declare o orcamentos; v1 uuid; m text; d text; begin
   insert into res values ('campanha encerrada: recusa não grava pagamento', not exists (select 1 from orcamento_pagamentos where chave = 'pg3-a'), null);
   o := sacola_pagar((select id from orcamentos where codigo = 'PZ-3'), 80, 'Pix', null, null, null, 'pg3-a', null, true, 'x');
   insert into res values ('manteve promo: VENDIDO por 80', o.status = 'VENDIDO' and (select valor_vendido from itens where sku = 'PZ6') = 80, o.status);
+  insert into res values ('autor da decisão vem do JWT, não do parâmetro',
+    (select decidido_por = 'vendedor@nogaria.com.br' from campanha_vendas where sku = 'PZ6'), (select decidido_por from campanha_vendas where sku = 'PZ6'));
   insert into res values ('ledger: manteve_promo com valor vendido', (select decisao = 'manteve_promo' and valor_vendido = 80 and origem_ref = 'PZ-3' from campanha_vendas where sku = 'PZ6'), null);
 
   -- campanha ativa: paga direto e o trigger registra no_prazo

@@ -63,13 +63,15 @@ create or replace function public.sacola_pagar(
   p_taxa numeric default null, p_chave text default null, p_recebido_em timestamptz default null,
   p_manter_promo boolean default null, p_user text default null
 ) returns public.orcamentos language plpgsql security definer set search_path = public as $$
-declare o orcamentos%rowtype;
+declare o orcamentos%rowtype; v_user text;
 begin
+  -- autor sempre do login quando houver (p_user só vale sem JWT: cron/migrations)
+  v_user := coalesce(nullif(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'email', ''), p_user);
   select * into o from orcamentos where id = p_id for update;
   if not found then raise exception 'Sacola não encontrada.' using errcode = 'P0002'; end if;
-  if o.status = 'ABERTA' then perform sacola_preparar_pagamento(p_id, p_manter_promo, p_user); end if;
-  perform pagamento_registrar(p_id, p_valor, p_forma, p_obs, p_parcelas, p_taxa, p_chave, p_recebido_em, p_user);
-  return sacola_quitar(p_id, p_user);
+  if o.status = 'ABERTA' then perform sacola_preparar_pagamento(p_id, p_manter_promo, v_user); end if;
+  perform pagamento_registrar(p_id, p_valor, p_forma, p_obs, p_parcelas, p_taxa, p_chave, p_recebido_em, v_user);
+  return sacola_quitar(p_id, v_user);
 end $$;
 revoke all on function public.sacola_pagar(uuid, numeric, text, text, integer, numeric, text, timestamptz, boolean, text) from public, anon;
 grant execute on function public.sacola_pagar(uuid, numeric, text, text, integer, numeric, text, timestamptz, boolean, text) to authenticated, service_role;
