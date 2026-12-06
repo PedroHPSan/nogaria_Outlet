@@ -22,6 +22,7 @@ const arquivo = (op) => () => executar({ tabela: "storage", op });
 
 globalThis.__supabaseFalso = {
   from: consulta,
+  rpc: (nome, args) => executar({ rpc: nome, args }),
   storage: { from: () => ({ upload: arquivo("upload"), remove: arquivo("remove"), copy: arquivo("copy"), createSignedUrl: arquivo("assinar") }) },
 };
 

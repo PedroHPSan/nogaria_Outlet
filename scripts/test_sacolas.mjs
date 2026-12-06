@@ -122,5 +122,7 @@ ok(previaMover(md, "C", mo, agora).cancelaOrigem, "mover o último item cancela 
 ok(!previaMover(mo, "B", { ...md, status: "VENDIDO" }, agora).ok, "destino vendido: bloqueia");
 ok(!previaMover(mo, "B", { ...md, validade: "2026-10-27T00:00:00Z" }, agora).ok, "destino vencido: bloqueia");
 ok(!previaMover(mo, "Z", md, agora).ok, "item que não está na origem: bloqueia");
+ok(previaMover({ ...mo, validade: "2026-10-27T00:00:00Z" }, "B", md, agora).ok, "origem vencida: o gestor ainda move o item");
+ok(/a pagar ou vencida/.test(previaMover({ ...mo, status: "CANCELADO" }, "B", md, agora).motivo), "origem cancelada: bloqueia");
 const dp = destinosPara([mo, md, sac({ id: "3", cliente_nome: "Bia" }), sac({ id: "4", cliente_nome: "Ana", status: "ENTREGUE" })], mo, agora);
 eq([dp.doCliente.map((s) => s.id), dp.outras.map((s) => s.id)], [["2"], ["3"]], "destinos: mesmo cliente à parte, só abertas, sem a origem");
