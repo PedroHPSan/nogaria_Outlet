@@ -2,7 +2,7 @@
 // por situação e valida vários de uma vez. Só grava o que o operador marcar, nunca abaixo do piso,
 // e mantém o preço atual quando ele já cobre a margem mínima.
 import React, { useEffect, useMemo, useState } from "react";
-import { X, Loader2, Check, ChevronDown } from "lucide-react";
+import { X, Loader2, Check, ChevronDown, AlertTriangle } from "lucide-react";
 import { analisarItens, validarPreco } from "../lib/motorPrecoDb";
 import { STATUS_V2 } from "./pricing/statusV2";
 import { fmtBRL } from "../lib/model";
@@ -136,7 +136,7 @@ export default function RevisaoPrecosModal({ itens, params, user, onClose, onApl
             )}
             {resultado ? (
               <div className="space-y-1">
-                <p className="text-sm text-emerald-700 flex items-center gap-1.5"><Check className="w-4 h-4" /> {resultado.ok} preço(s) validado(s){resultado.erros.length ? ` · ${resultado.erros.length} falha(s)` : ""}</p>
+                <p className={`text-sm flex items-center gap-1.5 ${resultado.ok ? "text-emerald-700" : "text-red-700"}`}>{resultado.ok > 0 ? <Check className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />} {resultado.ok} preço(s) validado(s){resultado.erros.length ? ` · ${resultado.erros.length} falha(s)` : ""}</p>
                 {resultado.erros.length > 0 && (
                   <ul className="max-h-32 overflow-y-auto space-y-0.5 text-xs text-red-700">
                     {resultado.erros.map(({ sku, erro: msg }) => <li key={sku}><span className="font-mono">{sku}</span>: {msg}</li>)}
