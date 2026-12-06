@@ -65,9 +65,14 @@ export default function RevisaoPrecosModal({ itens, params, user, onClose, onApl
     setAplicando(true);
     let ok = 0; const erros = [];
     for (const l of aValidar) {
-      const v = await validarPreco({ sku: l.it.sku, preco: l.final, piso: l.r.piso, user, origem: "revisao-massa",
-        motivo: `revisão em massa ${l.r.status}${l.mantem ? " (preço mantido)" : ""}` });
-      v.ok ? ok++ : erros.push(l.it.sku);
+      // guarda a mensagem do banco por item (ex.: recusa 42501 dos gatilhos de preço) para o operador saber o porquê
+      try {
+        const v = await validarPreco({ sku: l.it.sku, preco: l.final, piso: l.r.piso, user, origem: "revisao-massa",
+          motivo: `revisão em massa ${l.r.status}${l.mantem ? " (preço mantido)" : ""}` });
+        v.ok ? ok++ : erros.push({ sku: l.it.sku, erro: v.erro || "Falha ao validar." });
+      } catch (e) {
+        erros.push({ sku: l.it.sku, erro: e?.message || "Falha ao validar." });
+      }
     }
     setAplicando(false);
     setResultado({ ok, erros });
@@ -130,7 +135,14 @@ export default function RevisaoPrecosModal({ itens, params, user, onClose, onApl
               <p className="text-xs text-gray-600">Ao validar: <b className={efeito.baixam ? "text-red-600" : ""}>{efeito.baixam} baixam</b> · {efeito.sobem} sobem · {efeito.novos} sem preço hoje · {efeito.iguais} iguais</p>
             )}
             {resultado ? (
-              <p className="text-sm text-emerald-700 flex items-center gap-1.5"><Check className="w-4 h-4" /> {resultado.ok} preço(s) validado(s){resultado.erros.length ? ` · ${resultado.erros.length} falha(s)` : ""}</p>
+              <div className="space-y-1">
+                <p className="text-sm text-emerald-700 flex items-center gap-1.5"><Check className="w-4 h-4" /> {resultado.ok} preço(s) validado(s){resultado.erros.length ? ` · ${resultado.erros.length} falha(s)` : ""}</p>
+                {resultado.erros.length > 0 && (
+                  <ul className="max-h-32 overflow-y-auto space-y-0.5 text-xs text-red-700">
+                    {resultado.erros.map(({ sku, erro: msg }) => <li key={sku}><span className="font-mono">{sku}</span>: {msg}</li>)}
+                  </ul>
+                )}
+              </div>
             ) : (
               <button onClick={validar} disabled={aplicando || !aValidar.length}
                 className="w-full rounded-xl py-3 font-bold bg-orange-500 text-white flex items-center justify-center gap-2 disabled:bg-gray-300 disabled:text-gray-500">
