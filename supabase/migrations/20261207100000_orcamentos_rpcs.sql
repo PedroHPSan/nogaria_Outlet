@@ -44,6 +44,21 @@ language sql immutable as $$
   end
 $$;
 
+-- Mesma pessoa (igual a mesmoCliente em src/lib/sacolasCore.js): WhatsApp igual se os dois têm; senão, nome igual
+-- sem acento, caixa e espaços nas pontas.
+create or replace function public.orc_mesmo_cliente(p_nome_a text, p_wa_a text, p_nome_b text, p_wa_b text) returns boolean
+language sql immutable set search_path = public as $$
+  select case
+    when nullif(regexp_replace(coalesce(p_wa_a, ''), '\D', '', 'g'), '') is not null
+     and nullif(regexp_replace(coalesce(p_wa_b, ''), '\D', '', 'g'), '') is not null
+      then regexp_replace(p_wa_a, '\D', '', 'g') = regexp_replace(p_wa_b, '\D', '', 'g')
+    else coalesce(trim(p_nome_b), '') <> ''
+     and translate(lower(trim(coalesce(p_nome_a, ''))), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+       = translate(lower(trim(p_nome_b)), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+  end
+$$;
+revoke all on function public.orc_mesmo_cliente(text, text, text, text) from public, anon, authenticated, service_role;
+
 -- Separa 1 item para o cliente na sacola do WhatsApp: soma na sacola escolhida (p_sacola_id) ou cria uma nova (nulo),
 -- e reserva todos os itens dela até o prazo. Tudo ou nada: se a reserva falhar, nada fica gravado.
 -- p_item é o snapshot montado na tela (preço de precos_efetivos); o piso de preço é checado pelo gatilho de guarda.
@@ -56,7 +71,7 @@ declare
   v_ator text := public.orc_exigir_login();
   v_sku text := nullif(trim(p_item ->> 'sku'), '');
   v_wa text := nullif(regexp_replace(coalesce(p_cliente_whatsapp, ''), '\D', '', 'g'), '');
-  o orcamentos%rowtype; v_pago numeric;
+  o orcamentos%rowtype; v_pago numeric; v_tentativa int;
 begin
   if jsonb_typeof(p_item) is distinct from 'object' or v_sku is null then
     raise exception 'Item inválido para separar.' using errcode = '22023'; end if;
@@ -67,8 +82,7 @@ begin
     select * into o from orcamentos where id = p_sacola_id for update;
     if not found or o.origem <> 'whatsapp' or o.status <> 'ABERTA' or (o.validade is not null and o.validade < now()) then
       raise exception 'A sacola escolhida não está mais aberta para este cliente. Escolha de novo.' using errcode = 'P0001'; end if;
-    if v_wa is not null and nullif(regexp_replace(coalesce(o.cliente_whatsapp, ''), '\D', '', 'g'), '') is distinct from v_wa
-       and coalesce(o.cliente_whatsapp, '') <> '' then
+    if not public.orc_mesmo_cliente(o.cliente_nome, o.cliente_whatsapp, p_cliente_nome, v_wa) then
       raise exception 'Sacola %: é de outro cliente.', o.codigo using errcode = 'P0001'; end if;
     v_pago := coalesce(o.valor_pago, 0);
     if not exists (select 1 from jsonb_array_elements(o.itens) x where x ->> 'sku' = v_sku) then
@@ -83,12 +97,20 @@ begin
     end if;
   else
     v_pago := 0;
-    insert into orcamentos (codigo, slug, status, origem, itens, desconto_pct, total, validade, criado_por,
-                            cliente_nome, cliente_whatsapp, vendedor_whatsapp)
-      values (public.orc_codigo_novo(), substr(replace(gen_random_uuid()::text, '-', ''), 1, 20), 'ABERTA', 'whatsapp',
-              jsonb_build_array(p_item), 0, public.orc_total_itens(jsonb_build_array(p_item), 0), now() + interval '3 days', v_ator,
-              nullif(trim(p_cliente_nome), ''), v_wa, nullif(regexp_replace(coalesce(p_vendedor_whatsapp, ''), '\D', '', 'g'), ''))
-      returning * into o;
+    -- o código vem de orc_codigo_novo; outro caminho (cron, service_role) pode ter usado o mesmo: tenta de novo
+    for v_tentativa in 1..3 loop
+      begin
+        insert into orcamentos (codigo, slug, status, origem, itens, desconto_pct, total, validade, criado_por,
+                                cliente_nome, cliente_whatsapp, vendedor_whatsapp)
+          values (public.orc_codigo_novo(), substr(replace(gen_random_uuid()::text, '-', ''), 1, 20), 'ABERTA', 'whatsapp',
+                  jsonb_build_array(p_item), 0, public.orc_total_itens(jsonb_build_array(p_item), 0), now() + interval '3 days', v_ator,
+                  nullif(trim(p_cliente_nome), ''), v_wa, nullif(regexp_replace(coalesce(p_vendedor_whatsapp, ''), '\D', '', 'g'), ''))
+          returning * into o;
+        exit;
+      exception when unique_violation then
+        if v_tentativa = 3 then raise; end if;
+      end;
+    end loop;
   end if;
 
   -- a validade da sacola vale para todos os itens dela
@@ -105,17 +127,24 @@ create or replace function public.orcamento_criar(
   p_vendedor_nome text default null, p_vendedor_whatsapp text default null
 ) returns public.orcamentos
 language plpgsql security definer set search_path = public as $$
-declare v_ator text := public.orc_exigir_login(); v_pct numeric := least(90, greatest(0, coalesce(p_desconto_pct, 0))); o orcamentos%rowtype;
+declare v_ator text := public.orc_exigir_login(); v_pct numeric := least(90, greatest(0, coalesce(p_desconto_pct, 0))); o orcamentos%rowtype; v_tentativa int;
 begin
   if jsonb_typeof(p_itens) is distinct from 'array' or jsonb_array_length(p_itens) = 0 then
     raise exception 'Orçamento sem itens.' using errcode = '22023'; end if;
-  insert into orcamentos (codigo, slug, status, itens, desconto_pct, total, cliente_nome, cliente_whatsapp,
-                          vendedor_nome, vendedor_whatsapp, validade, criado_por)
-    values (public.orc_codigo_novo(), substr(replace(gen_random_uuid()::text, '-', ''), 1, 20), 'RASCUNHO', p_itens, v_pct,
-            public.orc_total_itens(p_itens, v_pct), nullif(trim(p_cliente_nome), ''),
-            nullif(regexp_replace(coalesce(p_cliente_whatsapp, ''), '\D', '', 'g'), ''), nullif(trim(p_vendedor_nome), ''),
-            nullif(regexp_replace(coalesce(p_vendedor_whatsapp, ''), '\D', '', 'g'), ''), now() + interval '48 hours', v_ator)
-    returning * into o;
+  for v_tentativa in 1..3 loop   -- colisão de código com outro caminho: tenta de novo
+    begin
+      insert into orcamentos (codigo, slug, status, itens, desconto_pct, total, cliente_nome, cliente_whatsapp,
+                              vendedor_nome, vendedor_whatsapp, validade, criado_por)
+        values (public.orc_codigo_novo(), substr(replace(gen_random_uuid()::text, '-', ''), 1, 20), 'RASCUNHO', p_itens, v_pct,
+                public.orc_total_itens(p_itens, v_pct), nullif(trim(p_cliente_nome), ''),
+                nullif(regexp_replace(coalesce(p_cliente_whatsapp, ''), '\D', '', 'g'), ''), nullif(trim(p_vendedor_nome), ''),
+                nullif(regexp_replace(coalesce(p_vendedor_whatsapp, ''), '\D', '', 'g'), ''), now() + interval '48 hours', v_ator)
+        returning * into o;
+      exit;
+    exception when unique_violation then
+      if v_tentativa = 3 then raise; end if;
+    end;
+  end loop;
   return o;
 end $$;
 revoke all on function public.orcamento_criar(jsonb, text, text, numeric, text, text) from public, anon, service_role;
@@ -166,5 +195,6 @@ grant execute on function public.orcamento_transicao(uuid, text, text) to authen
 --   drop function if exists public.orcamento_criar(jsonb, text, text, numeric, text, text);
 --   drop function if exists public.sacola_separar(jsonb, text, text, uuid, text);
 --   drop function if exists public.orc_pode_transitar(text, text);
+--   drop function if exists public.orc_mesmo_cliente(text, text, text, text);
 --   drop function if exists public.orc_codigo_novo();
 --   drop function if exists public.orc_exigir_login();

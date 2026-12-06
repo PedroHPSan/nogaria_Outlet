@@ -554,14 +554,13 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
       cotacao_eur_brl: it.valor_vendido_eur ? it.cotacao_eur_brl || null : null,
       cotacao_eur_em: it.valor_vendido_eur ? it.cotacao_eur_em || null : null,
     };
-    const { data: gravado, error } = await supabase.from("itens").update(patch).eq("sku", it.sku).select().single();
-    if (error) { alert("Erro ao salvar: " + error.message); return; }
-    setSalvo(gravado);
-    let data = gravado;
+    // A venda vai primeiro: se o banco recusar (ex.: só gestor muda valor já gravado), nada da ficha é gravado.
     if (vendaMudou(venda, salvo)) {
-      try { data = await salvarDetalhesVenda(it.sku, venda); } catch (e) { alert("Erro ao salvar a venda: " + (e.message || e)); return; }
-      setSalvo(data);
+      try { await salvarDetalhesVenda(it.sku, venda); } catch (e) { alert("Erro ao salvar a venda (nada foi gravado): " + (e.message || e)); return; }
     }
+    const { data, error } = await supabase.from("itens").update(patch).eq("sku", it.sku).select().single();
+    if (error) { alert("Erro ao salvar: " + error.message); return; }
+    setSalvo(data);
     // Categoria recém-definida → herda nas unidades-irmãs do desmembramento (best-effort).
     if (patch.grupo && patch.grupo !== item.grupo) {
       try { await propagarCategoriaIrmaos(it.sku, user); } catch { /* best-effort */ }

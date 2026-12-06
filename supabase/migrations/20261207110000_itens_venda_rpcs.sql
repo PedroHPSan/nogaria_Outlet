@@ -21,6 +21,12 @@ declare
   v_cot numeric; v_cot_em timestamptz;
 begin
   if jsonb_typeof(p_dados) is distinct from 'object' then raise exception 'Dados da venda inválidos.' using errcode = '22023'; end if;
+  -- valores em dinheiro: número finito (texto como "NaN" ou "Infinity" é recusado)
+  if exists (select 1 from unnest(array['valor_vendido', 'taxa_venda', 'frete_pago', 'valor_vendido_eur', 'cotacao_eur_brl']) k
+              where nullif(trim(p_dados ->> k), '') is not null
+                and (nullif(trim(p_dados ->> k), '')::numeric in ('NaN'::numeric, 'Infinity'::numeric, '-Infinity'::numeric))) then
+    raise exception '%: informe valores numéricos válidos.', p_sku using errcode = '22023';
+  end if;
   select * into it from itens where sku = p_sku for update;
   if not found then raise exception '%: item não encontrado.', p_sku using errcode = 'P0002'; end if;
 

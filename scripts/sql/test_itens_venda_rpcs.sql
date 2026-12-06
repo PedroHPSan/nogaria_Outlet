@@ -33,6 +33,8 @@ insert into res select 'operador pré-preenche a venda de item ainda não vendid
   x.valor_vendido = 95 and x.canal_venda = 'Instagram' and x.comprador = 'Ana' and x.taxa_venda is null and x.upd_by = 'operador@nogaria.com.br'
   and x.preco_ideal = 100, format('%s %s %s', x.valor_vendido, x.canal_venda, x.upd_by)
   from item_venda_detalhes('V1', '{"valor_vendido":"95.00","canal_venda":"Instagram","comprador":" Ana "}') x;
+insert into res select 'valor NaN é recusado', e like '%valores numéricos válidos%', e
+  from pg_temp.erro($q$select item_venda_detalhes('V1', '{"frete_pago":"NaN"}')$q$) e;
 insert into res select 'vazio vira nulo', x.comprador is null, null from item_venda_detalhes('V1', '{"comprador":""}') x;
 insert into res select 'operador não muda valor de venda já gravado', e like '%alteram o valor%', e
   from pg_temp.erro($q$select item_venda_detalhes('V2', '{"valor_vendido":40}')$q$) e;

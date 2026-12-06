@@ -58,6 +58,8 @@ insert into res select 'item separado em outra sacola: recusa e a sacola fica co
 insert into res select 'item separado em outra sacola: sacola nova não é criada', e is not null
   and (select count(*) from orcamentos where cliente_nome = 'Bia') = 0, e
   from pg_temp.erro($q$select sacola_separar('{"sku":"R3","preco":30}', 'Bia', '91999990002')$q$) e;
+insert into res select 'sacola de outro cliente (só pelo nome, sem WhatsApp): recusa', e like '%é de outro cliente%', e
+  from s1, lateral pg_temp.erro(format($q$select sacola_separar('{"sku":"R1","preco":100}', 'Bia', null, %L)$q$, s1.id)) e;
 insert into res select 'operador não separa abaixo do piso de preço', e like '%abaixo do mínimo%', e
   from pg_temp.erro($q$select sacola_separar('{"sku":"R4","preco":10}', 'Bia', '91999990002')$q$) e;
 insert into res select 'separar em sacola de outro cliente recusa', e like '%outro cliente%', e
@@ -124,5 +126,7 @@ insert into res select 'operador marca entregue a sacola do WhatsApp vendida',
   x.status = 'ENTREGUE' and (select bool_and(status::text = 'ENTREGUE') from itens where sku in ('R1','R2')), null from e1 x;
 
 reset role;
+insert into res select 'mesmo cliente pelo nome sem acento e caixa', public.orc_mesmo_cliente('José Ávila', null, ' jose avila ', null)
+  and not public.orc_mesmo_cliente('Ana', '91999990001', 'Ana', '91999990002'), null;
 select set_config('request.jwt.claims', '', false) \gset
 select case when ok then 'PASS' else 'FAIL' end || ' | ' || teste || coalesce(' | ' || detalhe, '') from res;
