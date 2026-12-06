@@ -4,7 +4,7 @@
 \set QUIET on
 create temp table res (teste text, ok boolean, detalhe text);
 grant all on res to authenticated;
-grant select on orcamento_pagamentos, campanha_vendas to authenticated;
+grant select on itens, orcamentos, reservas, orcamento_pagamentos, campanha_vendas to authenticated;
 
 -- rateio (porta de valoresPorItem) -------------------------------------------------------------------------------
 insert into res select 'rateio: resíduo de centavos vai para o último (25,63 = 8,54 + 8,54 + 8,55)',

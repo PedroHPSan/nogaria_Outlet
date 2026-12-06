@@ -1,5 +1,5 @@
 // Sacolas de WhatsApp: o que foi separado por cliente, o que falta pagar e entregar.
-// Regras em sacolasCore; operações em sacolas.js (pagar reaproveita confirmarVenda).
+// Regras em sacolasCore; operações em sacolas.js (pagar é atômico no banco: RPC sacola_pagar).
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { X, Loader2, Search, AlertTriangle, MessageCircle, Undo2, ArrowRightLeft } from "lucide-react";
 import { listarSacolasComFinanceiro, tirarDaSacola, registrarPagamento, registrarEntrega, cancelarSacola, renovarSacola, concluirBaixa, liberarComSaldo, estornarPagamento, definirPlano, moverItem } from "../lib/sacolas";
