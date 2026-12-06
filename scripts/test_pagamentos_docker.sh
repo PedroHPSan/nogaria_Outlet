@@ -39,6 +39,13 @@ $($PSQL -A -t -F' | ' < scripts/sql/test_pagamentos_endurecimento.sql 2>&1)
 $($PSQL -A -t -F' | ' < scripts/sql/test_acesso_operador.sql 2>&1)"
 OUT="$OUT
 $($PSQL -A -t -F' | ' < scripts/sql/test_acesso_tabelas.sql 2>&1)"
+# pagamento atômico (#161): depende da decisão de campanha (sacola_preparar_pagamento) sobre os stubs de campanhas acima
+$PSQL < supabase/migrations/20261107180000_campanha_sacola.sql || { echo "FALHA: pré-requisito campanha_sacola"; exit 1; }
+MIG5=supabase/migrations/20261206120000_sacola_pagar.sql
+$PSQL < $MIG5 || { echo "FALHA ao aplicar o pagamento atômico"; exit 1; }
+$PSQL < $MIG5 || { echo "FALHA: pagamento atômico não é idempotente"; exit 1; }
+OUT="$OUT
+$($PSQL -A -t -F' | ' < scripts/sql/test_sacola_pagar.sql 2>&1)"
 echo "$OUT"
 echo "$OUT" | grep -qE "^FAIL|ERROR" && { echo "HÁ FALHAS"; exit 1; }
 echo "$OUT" | grep -q "^PASS" || { echo "nenhum PASS (teste não executou)"; exit 1; }

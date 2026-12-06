@@ -31,6 +31,8 @@ for M in 20261102120000_omnichannel_base 20261102130000_omnichannel_rpcs STUB 20
   $PSQL < supabase/migrations/$M.sql || { echo "FALHA: pré-requisito $M"; exit 1; }
 done
 $PSQL < scripts/sql/devolucao_stubs.sql || { echo "FALHA: stubs"; exit 1; }
+# decisão de campanha no pagamento (20261107180000) antes da devolução, que redefine o registro em campanha_vendas
+$PSQL < supabase/migrations/20261107180000_campanha_sacola.sql || { echo "FALHA: pré-requisito campanha_sacola"; exit 1; }
 for M in 20261205100000_devolucao_venda 20261205120000_devolucao_item_sacola; do
   $PSQL < supabase/migrations/$M.sql || { echo "FALHA: pré-requisito $M"; exit 1; }
 done
@@ -50,6 +52,13 @@ OUT=$($PSQL -A -t -F' | ' < scripts/sql/test_sacola_mover_item.sql 2>&1)
 $PSQL -c "truncate orcamento_pagamentos, reservas, eventos, orcamentos, itens cascade;" || exit 1
 OUT="$OUT
 $($PSQL -A -t -F' | ' < scripts/sql/test_sacola_gestao_itens.sql 2>&1)"
+# pagamento atômico (#161) sobre a cadeia completa de migrations
+MIG3=supabase/migrations/20261206120000_sacola_pagar.sql
+$PSQL < $MIG3 || { echo "FALHA ao aplicar o pagamento atômico"; exit 1; }
+$PSQL < $MIG3 || { echo "FALHA: pagamento atômico não é idempotente (2ª aplicação)"; exit 1; }
+$PSQL -c "truncate orcamento_pagamentos, reservas, eventos, orcamentos, itens cascade;" || exit 1
+OUT="$OUT
+$($PSQL -A -t -F' | ' < scripts/sql/test_sacola_pagar.sql 2>&1)"
 echo "$OUT"
 echo "$OUT" | grep -qE "^FAIL|ERROR" && { echo "HÁ FALHAS"; exit 1; }
 echo "$OUT" | grep -q "^PASS" || { echo "nenhum PASS (teste não executou)"; exit 1; }
