@@ -1,6 +1,6 @@
 // Sacolas de venda pelo WhatsApp: separar → pagar → entregar, sobre a tabela `orcamentos`
 // (origem 'whatsapp'). Pagar = recebimentos em `orcamento_pagamentos` (parcial, várias formas, crediário); só na
-// quitação (ou liberação por gestor com saldo) os itens são baixados via confirmarVenda (1 registrarVenda por SKU).
+// quitação os itens são baixados no banco (RPC sacola_pagar); na liberação por gestor com saldo, via confirmarVenda.
 import { supabase } from "./supabase";
 import { gerarSlug } from "./catalogoPublico";
 import { EMPRESA } from "./empresa";
@@ -130,45 +130,32 @@ export async function moverItem(origemId, sku, destinoId = null) {
   return data;
 }
 
-// Recebimento (parcial ou total) de uma sacola. Fluxo:
-//  1. ABERTA: sacola_preparar_pagamento resolve itens cuja campanha já terminou (sem `manterPromo` recusa com
-//     DECISAO_CAMPANHA e a tela pergunta; true mantém a promoção, false cobra o preço cheio atual) e fecha o total.
-//  2. pagamento_registrar grava o recebimento (recusa valor acima do saldo; `chave` torna a repetição inofensiva) e,
-//     com pagamento, a separação deixa de vencer.
-//  3. Se o saldo zerou numa sacola ABERTA, baixa os itens (confirmarVenda → VENDIDO). Se a baixa falhar, o pagamento
-//     fica registrado e `concluirBaixa` repete só a baixa.
-// Sacola já VENDIDA/ENTREGUE (liberada com saldo pelo gestor) só recebe o pagamento.
+// Recebimento (parcial ou total) de uma sacola, numa só transação no banco (RPC sacola_pagar, com a trava da sacola):
+//  1. ABERTA: resolve itens cuja campanha já terminou (sem `manterPromo` recusa com DECISAO_CAMPANHA e a tela pergunta;
+//     true mantém a promoção, false cobra o preço cheio atual) e fecha o total.
+//  2. Grava o recebimento (recusa valor acima do saldo; `chave` torna a repetição inofensiva); com pagamento, a separação
+//     deixa de vencer.
+//  3. Se o saldo zerou numa sacola ABERTA, baixa os itens (desconto rateado por item), marca VENDIDO e libera a reserva.
+// Qualquer falha desfaz tudo. Sacola já VENDIDA/ENTREGUE (liberada com saldo pelo gestor) só recebe o pagamento.
 export async function registrarPagamento(sacola, { forma, valor, obs, parcelasCartao, taxaPct, chave, recebidoEm }, user, { manterPromo = null } = {}) {
   const pago = Number(valor);
   if (!(pago > 0)) throw new Error("Informe o valor recebido.");
-  if (sacola.status === "ABERTA") {
-    const { error: eP } = await supabase.rpc("sacola_preparar_pagamento", { p_id: sacola.id, p_manter_promo: manterPromo, p_user: user?.email ?? null });
-    if (eP) throw eP;
-  }
-  const { data, error } = await supabase.rpc("pagamento_registrar", {
-    p_orcamento: sacola.id, p_valor: pago, p_forma: forma, p_obs: obs || null,
+  const { data, error } = await supabase.rpc("sacola_pagar", {
+    p_id: sacola.id, p_valor: pago, p_forma: forma, p_obs: obs || null,
     p_parcelas: forma === "Crédito" ? Number(parcelasCartao) || 1 : null,
     p_taxa: FORMAS_COM_TAXA.includes(forma) && taxaPct !== "" && taxaPct != null ? Number(taxaPct) : null,
-    p_chave: chave || null, p_recebido_em: recebidoEm || null, p_user: user?.email ?? null,
+    p_chave: chave || null, p_recebido_em: recebidoEm || null,
+    p_manter_promo: manterPromo, p_user: user?.email ?? null,
   });
   if (error) throw error;
-  return quitarSeCompleto(data, user);
+  return data;
 }
 
-async function quitarSeCompleto(orc, user) {
-  if (orc.status !== "ABERTA") return orc;
-  const { data: pgs, error } = await supabase.from("orcamento_pagamentos").select("valor").eq("orcamento_id", orc.id).is("estornado_em", null);
-  if (error) throw error;
-  const recebido = pgs.reduce((a, p) => a + Number(p.valor), 0);
-  if (Number(orc.total) - recebido > 0.004) return orc;  // ainda falta: a sacola segue ABERTA, itens reservados
-  return confirmarVenda(orc, user, { canal: "WhatsApp" });
-}
-
-// Pagamento já quitou a sacola mas a baixa dos itens não aconteceu (falha no meio): repete só a baixa.
+// Sacola quitada sem a baixa dos itens (fluxo antigo, em 2 etapas): repete só a baixa, no banco (RPC sacola_quitar).
 export async function concluirBaixa(sacola, user) {
-  const { data, error } = await supabase.from("orcamentos").select("*").eq("id", sacola.id).single();
+  const { data, error } = await supabase.rpc("sacola_quitar", { p_id: sacola.id, p_user: user?.email ?? null });
   if (error) throw error;
-  return quitarSeCompleto(data, user);
+  return data;
 }
 
 // Gestor: entrega/baixa a sacola com saldo em aberto (fiado). A trava é no banco (orcamentos_guarda_saldo): quem não é
