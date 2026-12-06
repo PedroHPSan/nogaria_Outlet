@@ -43,6 +43,8 @@ assert.throws(() => sacolaDestino(duas, { nome: "Ana" }, "c", agora), /não est�
 assert.throws(() => sacolaDestino([sac({ id: "a", cliente_nome: "Ana", validade: "2026-10-27T00:00:00Z" }), sac({ id: "b", cliente_nome: "Ana" })], { nome: "Ana" }, "a", agora), /não está mais aberta/); ok(true, "id de sacola vencida: recusa");
 eq(sacolaDestino([duas[2]], { nome: "Bia" }, null, agora)?.codigo, "ORC-C", "uma aberta sem escolha: soma nela");
 eq(sacolaDestino([], { nome: "Ana" }, null, agora), null, "nenhuma aberta: cria sacola nova");
+eq(sacolaAbertaDe(duas, { nome: "Ana" }, agora)?.codigo, "ORC-B", "(regra antiga pegava a mais nova: o motivo do #217)");
+ok(adicionarItem(sacolaDestino(duas, { nome: "Ana" }, "a", agora).itens, { sku: "Z", produto: "Bolsa", preco_ideal: 80 }).some((i) => i.sku === "Z"), "o item entra nos itens da sacola escolhida");
 
 console.log("itens");
 const it = { sku: "B", produto: "Fone", preco_ideal: 50 };

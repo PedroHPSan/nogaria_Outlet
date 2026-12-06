@@ -17,11 +17,10 @@ export default function SepararModal({ item, user, onClose, onFeito }) {
   const [feito, setFeito] = useState(null);
   const [promo, setPromo] = useState(null); // campanha vigente (preço vem do servidor)
 
-  useEffect(() => {
-    listarSacolas({ status: "ABERTA" })
-      .then((l) => setAbertas(l.filter((s) => statusEfetivo(s) === "ABERTA")))
-      .catch(() => {});
-  }, []);
+  const carregarAbertas = () => listarSacolas({ status: "ABERTA" })
+    .then((l) => setAbertas(l.filter((s) => statusEfetivo(s) === "ABERTA")))
+    .catch(() => {});
+  useEffect(() => { carregarAbertas(); }, []);
 
   useEffect(() => { promoParaSacola(item).then(setPromo).catch(() => {}); }, [item]);
 
@@ -40,7 +39,10 @@ export default function SepararModal({ item, user, onClose, onFeito }) {
     try {
       const s = await separar(item, { nome, whatsapp }, user, { sacolaId: destino });
       setFeito(s); onFeito?.(s);
-    } catch (e) { setErro(e.message || String(e)); }
+    } catch (e) {
+      setErro(e.message || String(e));
+      carregarAbertas(); // outra sacola pode ter aberto depois que o modal carregou: atualiza a escolha
+    }
     finally { setSalvando(false); }
   };
 
