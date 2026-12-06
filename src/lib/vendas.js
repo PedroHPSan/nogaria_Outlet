@@ -35,9 +35,12 @@ export async function salvarDetalhesVenda(sku, dados) {
   return data;
 }
 
-// Algum campo de venda difere do que está gravado? (texto "12.50" e número 12.5 contam como iguais)
+const CAMPOS_VENDA_NUMERICOS = ["valor_vendido", "taxa_venda", "frete_pago", "valor_vendido_eur", "cotacao_eur_brl"];
+
+// Algum campo de venda difere do que está gravado? Nos numéricos, "12.50" e 12.5 (e vazio e zero) contam como iguais.
 export const vendaMudou = (dados, salvo) =>
-  CAMPOS_VENDA.some((k) => k in dados && String(dados[k] ?? "") !== String(salvo?.[k] ?? "") && Number(dados[k]) !== Number(salvo?.[k]));
+  CAMPOS_VENDA.some((k) => k in dados && String(dados[k] ?? "") !== String(salvo?.[k] ?? "")
+    && !(CAMPOS_VENDA_NUMERICOS.includes(k) && Number(dados[k] ?? 0) === Number(salvo?.[k] ?? 0)));
 
 // Marca um item já vendido como entregue/enviado ao comprador pela RPC `marcar_entregue`
 // (só VENDIDO → ENTREGUE; carimba entregue_em e grava o evento no banco).

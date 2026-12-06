@@ -109,6 +109,20 @@ insert into res select 'sacola do WhatsApp vendida com canal WhatsApp', x.status
   and (select bool_and(canal_venda = 'WhatsApp') from itens where sku in ('R1','R2')), null
   from v1 x;
 
+-- ---- operador: confirmar venda de orçamento e entregar sacola paga (fluxo do dia a dia) -------------------------------
+reset role;
+insert into itens (sku, produto, status, preco_ideal) values ('R9','Bolsa P','PRONTO',90);
+select set_config('request.jwt.claims', '{"role":"authenticated","email":"operador@nogaria.com.br"}', false);
+set role authenticated;
+create temp table o3 as select * from orcamento_criar('[{"sku":"R9","produto":"Bolsa P","preco":90}]', 'Gil');
+select status from orcamento_transicao((select id from o3), 'ENVIADO');
+create temp table v3 as select * from orcamento_transicao((select id from o3), 'VENDIDO');
+insert into res select 'operador confirma venda de orçamento enviado',
+  x.status = 'VENDIDO' and (select status::text = 'VENDIDO' and valor_vendido = 90 from itens where sku = 'R9'), null from v3 x;
+create temp table e1 as select * from orcamento_transicao((select id from s1), 'ENTREGUE');
+insert into res select 'operador marca entregue a sacola do WhatsApp vendida',
+  x.status = 'ENTREGUE' and (select bool_and(status::text = 'ENTREGUE') from itens where sku in ('R1','R2')), null from e1 x;
+
 reset role;
 select set_config('request.jwt.claims', '', false) \gset
 select case when ok then 'PASS' else 'FAIL' end || ' | ' || teste || coalesce(' | ' || detalhe, '') from res;

@@ -24,7 +24,8 @@ begin
   select * into it from itens where sku = p_sku for update;
   if not found then raise exception '%: item não encontrado.', p_sku using errcode = 'P0002'; end if;
 
-  v_cot := case when p_dados ? 'cotacao_eur_brl' then nullif(trim(p_dados ->> 'cotacao_eur_brl'), '')::numeric else it.cotacao_eur_brl end;
+  -- na precisão da coluna (numeric(10,4)): a cotação "Agora" vem com mais casas e não pode contar como mudança
+  v_cot := case when p_dados ? 'cotacao_eur_brl' then nullif(trim(p_dados ->> 'cotacao_eur_brl'), '')::numeric(10,4) else it.cotacao_eur_brl end;
   v_cot_em := case when p_dados ? 'cotacao_eur_em' then nullif(trim(p_dados ->> 'cotacao_eur_em'), '')::timestamptz else it.cotacao_eur_em end;
   if (v_cot is distinct from it.cotacao_eur_brl or v_cot_em is distinct from it.cotacao_eur_em)
      and it.status::text in ('VENDIDO', 'ENTREGUE')

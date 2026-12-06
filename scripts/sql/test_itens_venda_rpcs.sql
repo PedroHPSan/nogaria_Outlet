@@ -40,6 +40,8 @@ insert into res select 'operador não muda a cotação de venda já gravada', e 
   from pg_temp.erro($q$select item_venda_detalhes('V2', '{"cotacao_eur_brl":"5.50"}')$q$) e;
 insert into res select 'reenviar a mesma cotação (outro formato de data) não é mudança', e is null, e
   from pg_temp.erro($q$select item_venda_detalhes('V2', '{"valor_vendido":"50.00","cotacao_eur_brl":"6.0600","cotacao_eur_em":"2026-12-01T07:00:00-03:00","comprador":"Bia"}')$q$) e;
+insert into res select 'cotação com mais casas que a coluna (arredonda igual) não é mudança', e is null, e
+  from pg_temp.erro($q$select item_venda_detalhes('V2', '{"cotacao_eur_brl":"6.060049"}')$q$) e;
 insert into res select 'operador não troca o nº do pedido de venda ligada a sacola', e like '%referência%', e
   from pg_temp.erro($q$select item_venda_detalhes('V4', '{"pedido_ref":"OUTRO"}')$q$) e;
 insert into res select 'valor inválido recusa', e is not null, e from pg_temp.erro($q$select item_venda_detalhes('V1', '{"valor_vendido":"abc"}')$q$) e;

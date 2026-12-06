@@ -554,12 +554,14 @@ export default function ItemDetail({ item, user, params = DEFAULT_PARAMS, onClos
       cotacao_eur_brl: it.valor_vendido_eur ? it.cotacao_eur_brl || null : null,
       cotacao_eur_em: it.valor_vendido_eur ? it.cotacao_eur_em || null : null,
     };
-    let { data, error } = await supabase.from("itens").update(patch).eq("sku", it.sku).select().single();
-    if (!error && vendaMudou(venda, salvo)) {
-      try { data = await salvarDetalhesVenda(it.sku, venda); } catch (e) { error = e; }
-    }
+    const { data: gravado, error } = await supabase.from("itens").update(patch).eq("sku", it.sku).select().single();
     if (error) { alert("Erro ao salvar: " + error.message); return; }
-    setSalvo(data);
+    setSalvo(gravado);
+    let data = gravado;
+    if (vendaMudou(venda, salvo)) {
+      try { data = await salvarDetalhesVenda(it.sku, venda); } catch (e) { alert("Erro ao salvar a venda: " + (e.message || e)); return; }
+      setSalvo(data);
+    }
     // Categoria recém-definida → herda nas unidades-irmãs do desmembramento (best-effort).
     if (patch.grupo && patch.grupo !== item.grupo) {
       try { await propagarCategoriaIrmaos(it.sku, user); } catch { /* best-effort */ }
