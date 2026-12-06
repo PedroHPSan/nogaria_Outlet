@@ -133,7 +133,8 @@ export function previaMover(origem, sku, destino = null, agora = new Date()) {
   const pago = valorRecebido(origem);
   let motivo = null;
   if (!item) motivo = "O item não está mais na sacola.";
-  else if (statusEfetivo(origem, agora) !== "ABERTA" || (destino && statusEfetivo(destino, agora) !== "ABERTA")) motivo = "Só entre sacolas a pagar e dentro do prazo.";
+  else if (!["ABERTA", "EXPIRADO"].includes(statusEfetivo(origem, agora))) motivo = "Só sai item de sacola a pagar ou vencida.";
+  else if (destino && statusEfetivo(destino, agora) !== "ABERTA") motivo = "O destino precisa ser uma sacola a pagar e dentro do prazo.";
   else if (destino?.id === origem.id) motivo = "É a própria sacola.";
   else if ((destino?.itens || []).some((i) => i.sku === sku)) motivo = "O item já está nessa sacola.";
   else if (!destino && !restantes.length) motivo = "É o único item: não há o que separar.";

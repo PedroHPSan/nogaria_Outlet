@@ -5,9 +5,9 @@ import { supabase } from "./supabase";
 import { gerarSlug } from "./catalogoPublico";
 import { EMPRESA } from "./empresa";
 import { marcarEntregue } from "./vendas";
-import { listarOrcamentos, confirmarVenda, cancelarOrcamento, mudarStatus } from "./orcamentos";
+import { listarOrcamentos, confirmarVenda, mudarStatus } from "./orcamentos";
 import { codigoOrcamento, proximoSeq, totais, prazoSacola } from "./orcamentosCore";
-import { sacolaAbertaDe, adicionarItem, removerItem, soDigitos, PRAZOS_RENOVACAO, FORMAS_COM_TAXA } from "./sacolasCore";
+import { sacolaAbertaDe, adicionarItem, soDigitos, PRAZOS_RENOVACAO, FORMAS_COM_TAXA } from "./sacolasCore";
 
 export const listarSacolas = async (opts = {}) =>
   (await listarOrcamentos(opts)).filter((o) => o.origem === "whatsapp");
@@ -106,23 +106,22 @@ export async function renovarSacola(sacola, dias, user) {
   return data;
 }
 
+// Gestor: tira um item de sacola a pagar ou vencida e libera a reserva dele (RPC sacola_tirar_item, atômica).
+// O último item cancela a sacola; recusa se o recebido passar do novo total.
 export async function tirarDaSacola(sacola, sku) {
-  const itens = removerItem(sacola.itens, sku);
-  const pago = Number(sacola.valor_pago) || 0;
-  if (pago > 0 && totais(itens, sacola.desconto_pct).total < pago - 0.004) {
-    throw new Error(`Já foram recebidos ${pago.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, mais que o novo total. Estorne o excedente antes de tirar o item.`);
-  }
-  const { error: eLib } = await supabase.rpc("liberar_reserva", { p_origem_tipo: "sacola", p_origem_ref: sacola.codigo, p_sku: sku });
-  if (eLib) throw eLib;
-  if (!itens.length) return cancelarOrcamento(sacola);
-  const { data, error } = await supabase.from("orcamentos")
-    .update({ itens, total: totais(itens, sacola.desconto_pct).total, atualizado_em: new Date().toISOString() })
-    .eq("id", sacola.id).select("*").single();
+  const { data, error } = await supabase.rpc("sacola_tirar_item", { p_id: sacola.id, p_sku: sku });
   if (error) throw error;
   return data;
 }
 
-// Gestor: move um item para outra sacola a pagar; `destinoId` nulo cria uma sacola nova para o mesmo cliente.
+// Gestor: cancela sacola a pagar ou vencida, sem recebimento ativo, e libera as reservas dela (RPC sacola_cancelar).
+export async function cancelarSacola(sacola) {
+  const { data, error } = await supabase.rpc("sacola_cancelar", { p_id: sacola.id });
+  if (error) throw error;
+  return data;
+}
+
+// Gestor: move um item (de sacola a pagar ou vencida) para outra sacola a pagar; `destinoId` nulo cria uma sacola nova para o mesmo cliente.
 // Tudo numa transação no banco (RPC sacola_mover_item): a reserva troca de sacola sem ser liberada.
 export async function moverItem(origemId, sku, destinoId = null) {
   const { data, error } = await supabase.rpc("sacola_mover_item", { p_origem: origemId, p_sku: sku, p_destino: destinoId });
@@ -200,4 +199,3 @@ export async function registrarEntrega(sacola, user) {
   return mudarStatus(sacola, "ENTREGUE", { entregue_em: new Date().toISOString() });
 }
 
-export { cancelarOrcamento as cancelarSacola };

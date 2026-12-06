@@ -1,5 +1,7 @@
--- Comportamento da RPC renovar_sacola (20261103110000). Roda como supabase_admin.
+-- Comportamento da RPC renovar_sacola (20261103110000, hoje 20261206100000). Roda como supabase_admin com JWT de gestor:
+-- desde 20261206100000 só gestor reabre sacola vencida (o cenário do operador está em test_sacola_gestao_itens.sql).
 \set QUIET on
+select set_config('request.jwt.claims', '{"role":"authenticated","email":"financeiro@nogaria.com.br"}', false);
 create temp table res (teste text, ok boolean, detalhe text);
 insert into itens (sku, produto, status, preco_ideal) values ('Q1','A','PRONTO',10),('Q2','B','PRONTO',10),('Q3','C','PRONTO',10);
 insert into orcamentos (codigo, slug, status, itens, cliente_whatsapp, validade) values

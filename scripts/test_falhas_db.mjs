@@ -9,6 +9,7 @@ const { atribuirLote } = await import("../src/lib/conferencia.js");
 const { listarItensCatalogo } = await import("../src/lib/catalogo.js");
 const { carregarVendasPorCanal, carregarResultadoLotes } = await import("../src/lib/vendas.js");
 const { listarCalcados } = await import("../src/lib/portfolio.js");
+const { cancelarSacola, tirarDaSacola, renovarSacola } = await import("../src/lib/sacolas.js");
 
 let passou = 0;
 const ok = (msg) => { passou++; console.log(`  ok  ${msg}`); };
@@ -74,5 +75,16 @@ await assert.rejects(atribuirLote("NOG-SL-001", 1, user), /histórico ficou/); o
 responderCom(() => ({ data: [], error: null }));
 await assert.rejects(atribuirLote("NOG-SL-001", 1, user), /não encontrado/);
 assert.ok(!fez("eventos", "update")); ok("SKU inexistente não mexe no histórico");
+
+console.log("sacola: cancelar, tirar item e reabrir só por RPC (a regra mora no banco)");
+const sacolaVencida = { id: "s1", codigo: "ORC-0038", status: "EXPIRADO", itens: [{ sku: "A", preco: 10 }, { sku: "B", preco: 20 }] };
+responderCom(() => ({ data: { codigo: "ORC-0038" }, error: null }));
+await cancelarSacola(sacolaVencida);
+assert.deepEqual(chamadas, [{ rpc: "sacola_cancelar", args: { p_id: "s1" } }]); ok("cancelar sacola vencida chama sacola_cancelar, sem update direto");
+await tirarDaSacola(sacolaVencida, "B");
+assert.deepEqual(chamadas.at(-1), { rpc: "sacola_tirar_item", args: { p_id: "s1", p_sku: "B" } }); ok("tirar item chama sacola_tirar_item");
+responderCom(() => ({ data: null, error: new Error("Sacola ORC-0038: não dá para reabrir — B (está na sacola ORC-0032).") }));
+await assert.rejects(renovarSacola(sacolaVencida, 3, user), /ORC-0032/); ok("recusa do reabrir chega com o motivo");
+await assert.rejects(cancelarSacola(sacolaVencida), /ORC-0032/); ok("erro do cancelar é propagado");
 
 console.log(`\n${passou} asserções OK`);

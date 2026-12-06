@@ -46,6 +46,8 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
   const [estornando, setEstornando] = useState(null); // { sacola, pag, motivo }
   const [plano, setPlano] = useState(null); // { sacola, n, intervalo, venc, linhas:[{valor,vencimento}] }
   const [decisao, setDecisao] = useState(null); // { sacola, pend, pagando } — campanha terminou antes do pagamento: manter promo ou cobrar cheio
+  // Erro de uma ação aparece no cartão da sacola (no celular, o aviso do topo ficava fora da tela).
+  const [erroDe, setErroDe] = useState(null); // id da sacola cujo botão falhou
   const [dias, setDias] = useState({}); // id da sacola -> dias para reabrir/estender (padrão 3)
   const [previa, setPrevia] = useState(null); // { sacola, evento } — confirmação do envio pela API
   const [doBot, setDoBot] = useState(null); // reservas ativas do bot do WhatsApp
@@ -55,7 +57,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
 
   const carregar = useCallback(async () => {
     try { setErro(null); setTodas(await listarSacolasComFinanceiro()); }
-    catch (e) { setErro(e.message || String(e)); setTodas([]); }
+    catch (e) { setErroDe(null); setErro(e.message || String(e)); setTodas([]); }
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
   const carregarEnvios = useCallback(async (lista) => {
@@ -79,10 +81,11 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
     return !t || `${s.codigo} ${s.cliente_nome || ""} ${s.cliente_whatsapp || ""}`.toLowerCase().includes(t);
   }), [todas, filtro, q]);
 
+  const falhou = (s, msg) => { setErro(msg); setErroDe(s.id); };
   const agir = async (s, fn) => {
-    setOcupado(s.id); setErro(null);
+    setOcupado(s.id); setErro(null); setErroDe(null);
     try { await fn(); setPagando(null); await carregar(); onMudou?.(); }
-    catch (e) { setErro(e.message || String(e)); }
+    catch (e) { falhou(s, e.message || String(e)); }
     finally { setOcupado(null); }
   };
 
@@ -143,7 +146,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-        {erro && <p className="text-sm text-red-600 flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {erro}</p>}
+        {erro && !erroDe && <p className="text-sm text-red-600 flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {erro}</p>}
         {!todas && <p className="text-sm text-gray-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Carregando…</p>}
         {filtro === "BOT" && (
           <p className="text-[11px] text-gray-500">Reservas do bot valem 2 h. Para virar sacola: abra o item → Separar; a reserva passa para a sacola com o novo prazo.</p>
@@ -198,7 +201,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
               <ul className="text-xs text-gray-700 space-y-0.5">
                 {s.itens.map((i) => (
                   <li key={i.sku} className="flex items-center gap-2">
-                    {gestor && ef === "ABERTA" && <AlcaItem sacola={s} item={i} />}
+                    {gestor && (ef === "ABERTA" || ef === "EXPIRADO") && <AlcaItem sacola={s} item={i} />}
                     <span className="truncate">{i.produto} <span className="font-mono text-gray-400">({i.sku})</span>
                       {Number(i.preco_cheio) > Number(i.preco) && <span className="ml-1 text-[10px] font-bold text-red-600">PROMO{i.campanha_nome ? ` · ${i.campanha_nome}` : ""}</span>}
                       {promoVencida(i) && ef === "ABERTA" && <span className="ml-1 text-[10px] font-bold text-amber-700">promo encerrada: decidir no pagamento</span>}
@@ -209,7 +212,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
                         <Undo2 className="w-3.5 h-3.5 text-red-400" />
                       </button>
                     )}
-                    {gestor && ef === "ABERTA" && (
+                    {gestor && (ef === "ABERTA" || ef === "EXPIRADO") && (
                       <button disabled={ocup} aria-label={`Mover ${i.sku}`} title="Mover para outra sacola" onClick={() => abrirMover(s, i.sku)}>
                         <ArrowRightLeft className="w-3.5 h-3.5 text-orange-500" />
                       </button>
@@ -302,7 +305,7 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
                 {gestor && ef === "ABERTA" && f.saldo > 0.004 && <button disabled={ocup} onClick={() => window.confirm(`Liberar com saldo em aberto?\n\nOs itens serão baixados como vendidos e ${fmtBRL(f.saldo)} ficam a receber de ${s.cliente_nome || "cliente"}.`) && agir(s, () => liberarComSaldo(s, user))} className="px-3 py-1.5 rounded-lg border border-orange-300 text-orange-700 text-xs font-semibold">Liberar com saldo (fiado)</button>}
                 {estornaVenda && (ef === "VENDIDO" || ef === "ENTREGUE") && <button disabled={ocup} onClick={() => setDevolvendo({ sacola: s, pago: f.pago })} className="px-3 py-1.5 rounded-lg border border-red-300 text-red-700 text-xs font-semibold">Estornar venda</button>}
                 {ef === "VENDIDO" && <button disabled={ocup} onClick={() => agir(s, () => registrarEntrega(s, user))} className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-bold">Marcar entregue</button>}
-                {(ef === "EXPIRADO" || (ef === "ABERTA" && !semPrazo)) && (
+                {((gestor && ef === "EXPIRADO") || (ef === "ABERTA" && !semPrazo)) && (
                   <span className="flex items-center gap-1">
                     <select value={dias[s.id] || 3} onChange={(e) => setDias({ ...dias, [s.id]: Number(e.target.value) })} aria-label="Prazo"
                       className="rounded-lg border border-gray-300 px-1.5 py-1.5 text-xs">
@@ -312,12 +315,13 @@ export default function SacolasScreen({ user, onClose, onMudou }) {
                       className="px-3 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-bold">{ef === "EXPIRADO" ? "Reabrir" : "Estender"}</button>
                   </span>
                 )}
-                {gestor && (ef === "ABERTA" || ef === "EXPIRADO") && <button disabled={ocup} onClick={() => (f.pago > 0 ? setErro(`${s.codigo}: já há ${fmtBRL(f.pago)} recebido. Estorne os pagamentos antes de cancelar a sacola.`) : window.confirm("Cancelar a sacola e liberar os itens?") && agir(s, () => cancelarSacola(s)))} className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 text-xs font-semibold">Cancelar</button>}
+                {gestor && (ef === "ABERTA" || ef === "EXPIRADO") && <button disabled={ocup} onClick={() => (f.pago > 0 ? falhou(s, `${s.codigo}: já há ${fmtBRL(f.pago)} recebido. Estorne os pagamentos antes de cancelar a sacola.`) : window.confirm("Cancelar a sacola e liberar os itens?") && agir(s, () => cancelarSacola(s)))} className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 text-xs font-semibold">Cancelar</button>}
                 {(envios[s.codigo] || []).map((e) => { const r = rotuloEnvio(e); return (
                   <span key={e.evento} className={`text-[11px] self-center ${r.falhou ? "text-red-600 font-bold" : "text-gray-500"}`}>{ROTULO_EVENTO[e.evento]}: {r.texto}</span>
                 ); })}
                 {ocup && <Loader2 className="w-4 h-4 animate-spin text-orange-500 self-center" />}
               </div>
+              {erro && erroDe === s.id && <p role="alert" className="text-xs text-red-600 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" /> {erro}</p>}
             </Cartao>
           );
         })}
