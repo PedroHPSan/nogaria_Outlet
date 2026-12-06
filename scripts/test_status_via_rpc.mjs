@@ -42,4 +42,12 @@ ok(/registrarVenda\(it\.sku/.test(lib["src/screens/ItemDetail.jsx"]), "ficha ven
 ok(/moverEtapa\(it\.sku, destino/.test(lib["src/screens/ConferenciaScreen.jsx"]) || /moverEtapa\(/.test(lib["src/screens/ConferenciaScreen.jsx"]), "mover em massa usa moverEtapa");
 ok(/moverEtapa\(it\.sku, patch\.status/.test(lib["src/screens/PlanilhaScreen.jsx"]), "planilha muda status por moverEtapa");
 ok(/foraDoEstoque\(item\.status\)/.test(lib["src/lib/conferencia.js"]), "desmembrar não copia status final");
+
+// #196: orcamentos só por RPC (a escrita direta é revogada no banco em 20261207120000)
+console.log("orçamentos e sacolas só por RPC");
+const escritaOrc = src.flatMap(([p, txt]) =>
+  /from\("orcamentos"\)(\s|\n)*\.(insert|update|delete|upsert)\(/.test(txt) ? [p] : []);
+ok(escritaOrc.length === 0, `nenhuma escrita direta em orcamentos${escritaOrc.length ? " — " + escritaOrc.join(", ") : ""}`);
+ok(/rpc\("sacola_separar"/.test(lib["src/lib/sacolas.js"]), "separar → RPC sacola_separar");
+ok(/rpc\("orcamento_criar"/.test(lib["src/lib/orcamentos.js"]) && /rpc\("orcamento_transicao"/.test(lib["src/lib/orcamentos.js"]), "criar/mudar etapa → RPCs orcamento_criar / orcamento_transicao");
 console.log(`\n${n} asserções OK`);
