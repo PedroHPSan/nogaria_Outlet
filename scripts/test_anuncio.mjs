@@ -6,6 +6,7 @@ import {
   gerarOrcamentoHTML, sheetAnuncio, documentoAnuncio,
 } from "../src/lib/anuncioTemplate.js";
 import { fmtBRL } from "../src/lib/model.js";
+import { ehIOS } from "../src/lib/compartilhar.js";
 
 let passou = 0;
 const ok = (c, msg) => { assert.ok(c, msg); passou++; console.log(`  ok  ${msg}`); };
@@ -166,5 +167,14 @@ const sheetEur = sheetAnuncio(base, { cotacao: cot });
 ok(sheetEur.includes("Em euro") && sheetEur.includes("57,80 €") && sheetEur.includes("1 € = R$ 6,25"), "folha do PDF mostra € e cotação");
 ok(!sheetAnuncio(base, {}).includes("Em euro"), "folha sem cotação fica como antes");
 ok(gerarOrcamentoHTML([base], { cotacao: cot }).includes("57,80 €"), "PDF do orçamento leva o €");
+
+console.log("ehIOS: no iPhone/iPad o PDF do orçamento abre em aba nova (print de iframe oculto não abre nada)");
+const UA_CHROME_IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/158.0.8127.35 Mobile/15E148 Safari/604.1";
+eq(ehIOS({ userAgent: UA_CHROME_IPHONE, maxTouchPoints: 5 }), true, "Chrome no iPhone conta como iOS");
+eq(ehIOS({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1" }), true, "Safari no iPhone conta como iOS");
+eq(ehIOS({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15", maxTouchPoints: 5 }), true, "iPad (se diz Macintosh, mas tem toque) conta como iOS");
+eq(ehIOS({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", maxTouchPoints: 0 }), false, "Mac de mesa segue com o iframe");
+eq(ehIOS({ userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36", maxTouchPoints: 5 }), false, "Android segue com o iframe");
+eq(ehIOS(null), false, "sem navigator (node) não é iOS");
 
 console.log(`\n${passou} asserções OK`);

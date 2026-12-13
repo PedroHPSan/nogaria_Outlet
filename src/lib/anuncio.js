@@ -3,6 +3,7 @@
 // item. A impressão reusa o iframe isolado do portfólio (imprimirPortfolio → diálogo "Salvar como PDF").
 import { supabase } from "./supabase.js";
 import { fotosComoDataURI, imprimirPortfolio } from "./portfolio.js";
+import { ehIOS } from "./compartilhar.js";
 import { genQrDataUrl } from "./labels.js";
 import { EMPRESA, waLink, waLinkSemDestino } from "./empresa.js";
 import {
@@ -73,5 +74,21 @@ export async function montarOrcamento(itens, { empresa = EMPRESA, onProgress, co
   };
 }
 
-// Impressão (iframe isolado → diálogo do navegador com "Salvar como PDF").
-export const imprimirAnuncio = imprimirPortfolio;
+// Impressão → diálogo do navegador com "Salvar como PDF". Devolve "impresso" | "timeout" | "erro" |
+// "nova-aba" | "bloqueado".
+// No iPhone/iPad o print() de um iframe oculto não abre nada (nem erro): o orçamento abre numa aba
+// nova, de onde o próprio navegador imprime ou compartilha. window.open precisa rodar AINDA dentro
+// do toque no botão, senão o iOS bloqueia a aba; por isso nada assíncrono antes dele.
+export function imprimirAnuncio(html, { win: janela = typeof window !== "undefined" ? window : null } = {}) {
+  if (!ehIOS()) return imprimirPortfolio(html);
+  const aba = janela?.open("", "_blank");
+  if (!aba) return Promise.resolve("bloqueado");
+  aba.document.open();
+  aba.document.write(html);
+  aba.document.close();
+  const disparar = () => { try { aba.focus(); aba.print(); } catch { /* sem print: a aba fica aberta para Compartilhar */ } };
+  // As fotos já são dataURI; a folga deixa o WebKit terminar o layout antes do print.
+  if (aba.document.readyState === "complete") setTimeout(disparar, 400);
+  else aba.addEventListener("load", () => setTimeout(disparar, 400), { once: true });
+  return Promise.resolve("nova-aba");
+}

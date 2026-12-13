@@ -45,3 +45,11 @@ export async function compartilharArquivos(arquivos, { titulo, texto } = {}) {
   arquivos.forEach(({ blob, nome }, i) => setTimeout(() => baixarArquivo(blob, nome), i * 300));
   return "baixado";
 }
+
+// iPhone/iPad: todo navegador no iOS é WebKit (Chrome e Safari iguais). O iPadOS se diz "Macintosh",
+// então a tela de toque é o que denuncia. nav é injetável para o teste.
+export function ehIOS(nav = typeof navigator !== "undefined" ? navigator : null) {
+  if (!nav) return false;
+  const ua = nav.userAgent || "";
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints || 0) > 1);
+}
