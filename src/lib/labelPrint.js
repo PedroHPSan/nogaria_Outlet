@@ -15,6 +15,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import LabelCard from "../components/labels/LabelCard";
+import { ehIOS, imprimirEmAbaNova } from "./compartilhar.js";
 
 // Espera uma <img> (QR em data URL) terminar de carregar dentro do iframe.
 function waitImage(img) {
@@ -55,6 +56,9 @@ export function printLabels(labels, preset) {
     `<!DOCTYPE html><html><head><meta charset="utf-8">` +
     `<title>Etiquetas NOGÁRIA</title><style>${css}</style></head>` +
     `<body>${cards}</body></html>`;
+
+  // iPhone/iPad: o iframe oculto não abre o diálogo de impressão; abre as etiquetas numa aba nova.
+  if (ehIOS()) return imprimirEmAbaNova(html);
 
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");

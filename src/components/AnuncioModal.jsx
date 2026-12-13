@@ -22,6 +22,7 @@ export default function AnuncioModal({ itens = [], user, params, onClose }) {
   const [erro, setErro] = useState(null);
   const [progresso, setProgresso] = useState({ feitas: 0, total: itens.length });
   const [copiado, setCopiado] = useState(false);
+  const [avisoPdf, setAvisoPdf] = useState(null);     // retorno do "Salvar PDF" (iPhone abre aba nova)
   const [salvando, setSalvando] = useState(false);   // formulário "Salvar orçamento" aberto
   const [form, setForm] = useState({ cliente: "", whats: "", desconto: "" });
   const [salvo, setSalvo] = useState(null);          // orçamento persistido
@@ -98,6 +99,16 @@ export default function AnuncioModal({ itens = [], user, params, onClose }) {
       setSalvo(orc);
       await navigator.clipboard?.writeText(mensagemCliente(orc, linkOrcamento(orc.slug)));
     } catch (e) { setErroSalvar(e.message || "Falha ao salvar (a migration de orçamentos já foi aplicada?)."); }
+  };
+  // Sem await antes de imprimirAnuncio: no iPhone a aba nova só abre dentro do toque.
+  const salvarPdf = () => {
+    if (!dados) return;
+    setAvisoPdf(null);
+    imprimirAnuncio(dados.html).then((r) => {
+      if (r === "nova-aba") setAvisoPdf("Abri o orçamento numa aba nova. Se a tela de impressão não aparecer, toque em Compartilhar → Imprimir e, na prévia, em Compartilhar → Salvar em Arquivos.");
+      else if (r === "bloqueado") setAvisoPdf("O navegador bloqueou a aba nova do PDF. Libere pop-ups para este site e toque em Salvar PDF de novo.");
+      else if (r === "erro") setAvisoPdf("Não consegui abrir a impressão neste navegador. Use Copiar msg ou WhatsApp.");
+    });
   };
   const abrirWhats = () => { if (!dados) return; try { window.open(dados.link, "_blank"); } catch { /* noop */ } };
 
@@ -176,6 +187,10 @@ export default function AnuncioModal({ itens = [], user, params, onClose }) {
         </div>
       )}
 
+      {avisoPdf && (
+        <div className="px-4 py-2 text-xs bg-sky-50 text-sky-800 border-t border-sky-200 max-w-lg mx-auto w-full">{avisoPdf}</div>
+      )}
+
       {!loading && dados && (
         <div className="p-3 border-t border-gray-200 bg-white flex gap-2 max-w-lg mx-auto w-full">
           <button onClick={() => setSalvando((v) => !v)}
@@ -190,7 +205,7 @@ export default function AnuncioModal({ itens = [], user, params, onClose }) {
             className="flex-1 flex items-center justify-center gap-1.5 rounded-xl py-3 text-sm font-semibold border border-emerald-200 text-emerald-700 bg-emerald-50">
             <MessageCircle className="w-4 h-4" /> WhatsApp
           </button>
-          <button onClick={() => imprimirAnuncio(dados.html)}
+          <button onClick={salvarPdf}
             className="flex-[1.4] flex items-center justify-center gap-1.5 rounded-xl py-3 text-sm font-bold bg-gray-900 text-white">
             <Printer className="w-4 h-4" /> Salvar PDF
           </button>

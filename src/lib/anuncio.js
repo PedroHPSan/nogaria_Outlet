@@ -3,6 +3,7 @@
 // item. A impressão reusa o iframe isolado do portfólio (imprimirPortfolio → diálogo "Salvar como PDF").
 import { supabase } from "./supabase.js";
 import { fotosComoDataURI, imprimirPortfolio } from "./portfolio.js";
+import { ehIOS, imprimirEmAbaNova } from "./compartilhar.js";
 import { genQrDataUrl } from "./labels.js";
 import { EMPRESA, waLink, waLinkSemDestino } from "./empresa.js";
 import {
@@ -73,5 +74,9 @@ export async function montarOrcamento(itens, { empresa = EMPRESA, onProgress, co
   };
 }
 
-// Impressão (iframe isolado → diálogo do navegador com "Salvar como PDF").
-export const imprimirAnuncio = imprimirPortfolio;
+// Impressão → diálogo do navegador com "Salvar como PDF". Devolve "impresso" | "timeout" | "erro" |
+// "nova-aba" | "bloqueado". No iPhone/iPad o iframe oculto não abre nada: vai para uma aba nova.
+export function imprimirAnuncio(html) {
+  if (ehIOS()) return Promise.resolve(imprimirEmAbaNova(html));
+  return imprimirPortfolio(html);
+}
