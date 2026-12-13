@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Loader2, Boxes, MessageCircle } from "lucide-react";
 import { buscarOrcamentoPublico } from "../lib/orcamentos";
-import { totais, mensagemAceite } from "../lib/orcamentosCore";
+import { totais, mensagemAceite, cotacaoDoOrcamento } from "../lib/orcamentosCore";
+import { eurTexto, textoCotacao } from "../lib/precoEuro";
 import { fmtBRL } from "../lib/model";
 import { EMPRESA } from "../lib/empresa";
 
@@ -35,6 +36,8 @@ export default function OrcamentoPublicoView({ slug }) {
   }
 
   const t = totais(orc.itens, orc.desconto_pct);
+  const cot = cotacaoDoOrcamento(orc); // cotação congelada na geração do orçamento
+  const eur = (v) => (cot ? eurTexto(v, cot.taxa) : "");
   const numero = orc.vendedor_whatsapp || EMPRESA.whatsapp;
   const link = `https://wa.me/${numero}?text=${encodeURIComponent(mensagemAceite(orc))}`;
   return (
@@ -51,13 +54,22 @@ export default function OrcamentoPublicoView({ slug }) {
                 <p className="text-sm font-semibold text-gray-900">{i.produto}</p>
                 <p className="text-xs text-gray-500">{i.sku}{i.estado ? ` · ${i.estado}` : ""}</p>
               </div>
-              <p className="text-sm font-bold text-gray-900">{Number(i.preco) > 0 ? fmtBRL(i.preco) : "Sob consulta"}</p>
+              <div className="text-right">
+                <p className="text-sm font-bold text-gray-900">{Number(i.preco) > 0 ? fmtBRL(i.preco) : "Sob consulta"}</p>
+                {Number(i.preco) > 0 && eur(i.preco) && <p className="text-xs text-gray-500">{eur(i.preco)}</p>}
+              </div>
             </div>
           ))}
         </div>
         <div className="bg-white rounded-xl border border-gray-200 px-4 py-3 text-sm space-y-1">
           {t.pct > 0 && <p className="flex justify-between text-gray-600"><span>Desconto {t.pct}%</span><span>- {fmtBRL(t.desconto)}</span></p>}
           <p className="flex justify-between font-bold text-gray-900 text-base"><span>Total</span><span>{fmtBRL(t.total)}</span></p>
+          {t.total > 0 && eur(t.total) && (
+            <>
+              <p className="flex justify-between font-semibold text-gray-700"><span>Total em euro</span><span>{eur(t.total)}</span></p>
+              <p className="text-xs text-gray-500">{textoCotacao(cot)}</p>
+            </>
+          )}
           <p className="text-xs text-gray-500">Válido até {new Date(orc.validade).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>
         </div>
       </main>

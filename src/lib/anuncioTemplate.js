@@ -8,6 +8,7 @@ import { fmtBRL, fmtKg, embalagemLabel } from "./model.js";
 import { CATALOGO_ESTADO_BADGE } from "./catalogoCore.js";
 import { LOGO_HORIZONTAL } from "./catalogoLogos.js";
 import { EMPRESA } from "./empresa.js";
+import { eurTexto, textoCotacao } from "./precoEuro.js";
 
 export const PAGAMENTO_PADRAO = "À vista no PIX ou combine o parcelamento no WhatsApp";
 export const ENTREGA_PADRAO = "Retirada em Belém ou envio combinado (frete por conta do comprador)";
@@ -42,11 +43,18 @@ function specRows(it) {
 
 const badgeEstado = (estado) => CATALOGO_ESTADO_BADGE[(estado || "").trim()] || null;
 
+// Valor em € ao lado do R$ (" · 72,25 €"), pela cotação congelada na geração do orçamento.
+// Mesma regra do modo euro do catálogo (precoMisto). Sem cotação ou sem preço → "".
+const sufixoEur = (brl, cotacao) => {
+  const eur = cotacao?.taxa > 0 ? eurTexto(brl, cotacao.taxa) : "";
+  return eur ? ` · ${eur}` : "";
+};
+
 // Linha de orçamento de um item, como aparece no texto enviado ao cliente:
-// "Furadeira de Impacto 750W — R$ 289". Sem preço ideal → "sob consulta".
-export function linhaOrcamento(it) {
+// "Furadeira de Impacto 750W — R$ 289" (com cotação: "— R$ 289 · 72,25 €"). Sem preço ideal → "sob consulta".
+export function linhaOrcamento(it, cotacao = null) {
   const preco = precoVenda(it);
-  return `${nomeAnuncio(it)} — ${preco != null ? fmtBRL(preco) : "sob consulta"}`;
+  return `${nomeAnuncio(it)} — ${preco != null ? `${fmtBRL(preco)}${sufixoEur(preco, cotacao)}` : "sob consulta"}`;
 }
 
 // Soma do orçamento + quem está incompleto. Itens sem preço ficam FORA do total.
@@ -61,15 +69,17 @@ export function totaisOrcamento(itens = []) {
 
 // Texto compartilhado com o cliente: SÓ as linhas do orçamento. Com 2+ itens
 // entra o total (somando apenas quem tem preço); com 1 item, nenhum total.
-export function mensagemOrcamento(itens = []) {
+// cotacao { taxa, em } (opcional): cada valor sai também em € e a cotação usada vai no fim.
+export function mensagemOrcamento(itens = [], { cotacao = null } = {}) {
   const lista = itens || [];
-  const linhas = lista.map(linhaOrcamento);
-  if (lista.length < 2) return linhas.join("\n");
-
+  const linhas = lista.map((it) => linhaOrcamento(it, cotacao));
   const { total, semPreco } = totaisOrcamento(lista);
-  if (total <= 0) return linhas.join("\n");
+  const comEur = cotacao?.taxa > 0 && total > 0;
+  const rodapeEur = comEur ? ["", textoCotacao(cotacao)] : [];
+  if (lista.length < 2 || total <= 0) return [...linhas, ...rodapeEur].join("\n");
+
   const sufixo = semPreco.length ? " (+ itens sob consulta)" : "";
-  return [...linhas, "", `Total: ${fmtBRL(total)}${sufixo}`].join("\n");
+  return [...linhas, "", `Total: ${fmtBRL(total)}${sufixoEur(total, cotacao)}${sufixo}`, ...rodapeEur].join("\n");
 }
 
 // Mensagem que o CLIENTE dispara ao escanear o QR da página do produto
@@ -114,6 +124,7 @@ html,body { margin:0; padding:0; font-family:Arial,"Helvetica Neue",Helvetica,sa
 .priceband .lbl{ font-size:9pt; font-weight:700; letter-spacing:1px; opacity:.95; }
 .priceband .val{ font-size:27pt; font-weight:800; line-height:1; }
 .paycond{ font-size:8.5pt; color:#5f6e7a; margin-top:5px; }
+.eur{ font-size:10pt; color:var(--ink); margin-top:5px; } .eur b{ font-size:12pt; color:var(--navy); } .eur span{ font-size:8pt; color:#8a98a5; }
 .specs{ margin-top:6mm; display:grid; grid-template-columns:1fr 1fr; gap:0 22px; }
 .specs .row{ display:flex; justify-content:space-between; border-bottom:1px dotted var(--line); padding:5px 0; font-size:9.5pt; }
 .specs .k{ color:#8a98a5; } .specs .v{ color:var(--ink); font-weight:700; text-align:right; }
@@ -130,12 +141,13 @@ html,body { margin:0; padding:0; font-family:Arial,"Helvetica Neue",Helvetica,sa
 
 // Uma folha A4 (o produto em si). Sem o envelope HTML — assim várias folhas
 // podem ser empilhadas num só documento (orçamento com N produtos).
-// opts: { fotos:{principal,galeria[]}, qrDataUrl, empresa, pagamento, entrega }.
-// Sem preço → "Sob consulta"; sem foto → placeholder.
+// opts: { fotos:{principal,galeria[]}, qrDataUrl, empresa, pagamento, entrega, cotacao }.
+// Sem preço → "Sob consulta"; sem foto → placeholder. Com cotacao { taxa, em }, o valor
+// sai também em € com a cotação usada (a do momento em que o orçamento foi gerado).
 export function sheetAnuncio(it, opts = {}) {
   const {
     fotos = {}, qrDataUrl = null, empresa = EMPRESA,
-    pagamento = PAGAMENTO_PADRAO, entrega = ENTREGA_PADRAO,
+    pagamento = PAGAMENTO_PADRAO, entrega = ENTREGA_PADRAO, cotacao = null,
   } = opts;
 
   const preco = precoVenda(it);
@@ -154,8 +166,12 @@ export function sheetAnuncio(it, opts = {}) {
     ? `<div class="thumbs">${galeria.map((u) => `<div class="t"><img src="${escapeHtml(u)}" alt=""></div>`).join("")}</div>`
     : "";
 
+  const eur = preco != null && cotacao?.taxa > 0 ? eurTexto(preco, cotacao.taxa) : "";
+  const eurHtml = eur
+    ? `<div class="eur">Em euro: <b>${escapeHtml(eur)}</b> <span>${escapeHtml(textoCotacao(cotacao))}</span></div>`
+    : "";
   const priceHtml = preco != null
-    ? `<div class="priceband"><span class="lbl">PREÇO À VISTA</span><span class="val">${escapeHtml(fmtBRL(preco))}</span></div><div class="paycond">${escapeHtml(pagamento)}</div>`
+    ? `<div class="priceband"><span class="lbl">PREÇO À VISTA</span><span class="val">${escapeHtml(fmtBRL(preco))}</span></div>${eurHtml}<div class="paycond">${escapeHtml(pagamento)}</div>`
     : `<div class="priceband"><span class="lbl">VALOR</span><span class="val">Sob consulta</span></div><div class="paycond">${escapeHtml(pagamento)}</div>`;
 
   const estadoPartes = [
@@ -204,12 +220,12 @@ export function gerarAnuncioHTML(it, opts = {}) {
 }
 
 // Orçamento com N produtos: uma folha A4 por item, num só documento.
-// opts: { porSku:{ [sku]:{fotos,qrDataUrl} }, empresa, pagamento, entrega }.
+// opts: { porSku:{ [sku]:{fotos,qrDataUrl} }, empresa, pagamento, entrega, cotacao }.
 export function gerarOrcamentoHTML(itens = [], opts = {}) {
-  const { porSku = {}, empresa = EMPRESA, pagamento, entrega } = opts;
+  const { porSku = {}, empresa = EMPRESA, pagamento, entrega, cotacao = null } = opts;
   const lista = itens || [];
   const sheets = lista.map((it) =>
-    sheetAnuncio(it, { ...(porSku[it.sku] || {}), empresa, pagamento, entrega })
+    sheetAnuncio(it, { ...(porSku[it.sku] || {}), empresa, pagamento, entrega, cotacao })
   );
   // Com 1 item só, o título é o do produto (senão vira "Orçamento (1 itens)").
   const titulo = lista.length === 1

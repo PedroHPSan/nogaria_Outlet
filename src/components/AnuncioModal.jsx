@@ -6,6 +6,8 @@ import { montarOrcamento, imprimirAnuncio } from "../lib/anuncio";
 import { criarOrcamento, linkOrcamento } from "../lib/orcamentos";
 import { mensagemCliente, snapshotItens, abaixoDoPiso } from "../lib/orcamentosCore";
 import { analisarItens } from "../lib/motorPrecoDb";
+import { cotacaoEuro } from "../lib/cotacao";
+import { textoCotacao, ACRESCIMO_EURO } from "../lib/precoEuro";
 import { fmtBRL } from "../lib/model";
 
 // A folha do PDF tem largura fixa de 210mm (≈794px a 96dpi); em tela estreita
@@ -49,7 +51,11 @@ export default function AnuncioModal({ itens = [], user, params, onClose }) {
       setDados(null);
       setProgresso({ feitas: 0, total: itens.length });
       try {
+        // Cotação do euro do MOMENTO da geração (sem o cache da sessão). Se nenhuma fonte responder,
+        // o orçamento sai só em reais e o modal avisa.
+        const cotacao = await cotacaoEuro({ forcar: true }).catch(() => null);
         const d = await montarOrcamento(itens, {
+          cotacao,
           onProgress: (feitas, total) => { if (!cancel) setProgresso({ feitas, total }); },
         });
         if (!cancel) setDados(d);
@@ -88,7 +94,7 @@ export default function AnuncioModal({ itens = [], user, params, onClose }) {
     setErroSalvar(null);
     if (violacoes.length && !autorizaPiso) { setErroSalvar("Há itens abaixo do piso: marque a autorização para continuar."); return; }
     try {
-      const orc = await criarOrcamento(itens, { clienteNome: form.cliente, clienteWhatsapp: form.whats, descontoPct: Number(form.desconto) || 0 }, user);
+      const orc = await criarOrcamento(itens, { clienteNome: form.cliente, clienteWhatsapp: form.whats, descontoPct: Number(form.desconto) || 0, cotacao: dados?.cotacao }, user);
       setSalvo(orc);
       await navigator.clipboard?.writeText(mensagemCliente(orc, linkOrcamento(orc.slug)));
     } catch (e) { setErroSalvar(e.message || "Falha ao salvar (a migration de orçamentos já foi aplicada?)."); }
@@ -103,6 +109,14 @@ export default function AnuncioModal({ itens = [], user, params, onClose }) {
           <X className="w-5 h-5" />
         </button>
       </div>
+
+      {dados && (
+        <div className={`px-4 py-1.5 text-xs border-b ${dados.cotacao ? "bg-sky-50 text-sky-800 border-sky-200" : "bg-amber-50 text-amber-800 border-amber-200"}`}>
+          {dados.cotacao
+            ? `${textoCotacao(dados.cotacao, "pt", { tz: "America/Sao_Paulo" })} · € com o acréscimo de ${Math.round(ACRESCIMO_EURO * 100)}% do preço Europa · vale para o PDF, a mensagem e o orçamento salvo.`
+            : "⚠ Cotação do euro indisponível agora: o orçamento sai só em reais. Feche e gere de novo para tentar."}
+        </div>
+      )}
 
       {dados && (dados.semPreco.length > 0 || dados.semFoto.length > 0) && (
         <div className="px-4 py-2 text-xs bg-amber-50 text-amber-800 border-b border-amber-200 space-y-0.5">

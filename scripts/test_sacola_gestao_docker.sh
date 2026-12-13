@@ -63,6 +63,11 @@ $($PSQL -A -t -F' | ' < scripts/sql/test_sacola_pagar.sql 2>&1)"
 MIG4=supabase/migrations/20261207100000_orcamentos_rpcs.sql
 $PSQL < $MIG4 || { echo "FALHA ao aplicar as RPCs de orçamento"; exit 1; }
 $PSQL < $MIG4 || { echo "FALHA: RPCs de orçamento não são idempotentes (2ª aplicação)"; exit 1; }
+# cotação do euro no orçamento (20261213100000): só redefine orcamento_criar/orcamento_publico e soma colunas em
+# orcamentos; entra logo depois das RPCs de orçamento porque o teste abaixo já cobre a cotação
+MIG8=supabase/migrations/20261213100000_orcamentos_cotacao_euro.sql
+$PSQL < $MIG8 || { echo "FALHA ao aplicar a cotação do euro"; exit 1; }
+$PSQL < $MIG8 || { echo "FALHA: cotação do euro não é idempotente (2ª aplicação)"; exit 1; }
 $PSQL -c "truncate orcamento_pagamentos, reservas, eventos, orcamentos, itens cascade;" || exit 1
 OUT="$OUT
 $($PSQL -A -t -F' | ' < scripts/sql/test_orcamentos_rpcs.sql 2>&1)"

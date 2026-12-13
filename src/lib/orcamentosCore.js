@@ -1,6 +1,7 @@
 // Orçamento persistido (PURO): status, transições, totais com desconto, validade,
 // mensagem para o cliente. Sem rede — importável em testes Node.
 import { precoVenda } from "./export.js";
+import { eurTexto, textoCotacao } from "./precoEuro.js";
 
 export const STATUS_ORC = ["RASCUNHO", "ENVIADO", "RESERVADO", "ABERTA", "VENDIDO", "ENTREGUE", "CANCELADO", "EXPIRADO", "DEVOLVIDO"];
 export const HORAS_VALIDADE = 48;
@@ -76,17 +77,41 @@ export function abaixoDoPiso(itens, descontoPct = 0, pisos = {}) {
     .map((v) => ({ sku: v.sku, valor: v.valor, piso: Number(pisos[v.sku]) }));
 }
 
+// Cotação do euro congelada no orçamento (colunas cotacao_eur*). Sem cotação → null (orçamento só em R$).
+export function cotacaoDoOrcamento(orc) {
+  const taxa = Number(orc?.cotacao_eur);
+  if (!(taxa > 0) || !orc?.cotacao_eur_em) return null;
+  return { taxa, em: orc.cotacao_eur_em, fonte: orc.cotacao_eur_fonte || null };
+}
+
+// Parâmetro p_cotacao da RPC orcamento_criar: { taxa, em (ISO), fonte } ou null se a cotação for inválida.
+export function cotacaoParaSalvar(cotacao) {
+  const taxa = Number(cotacao?.taxa);
+  const em = cotacao?.em != null ? new Date(cotacao.em) : null;
+  if (!(taxa > 0) || !em || Number.isNaN(em.getTime())) return null;
+  return { taxa, em: em.toISOString(), fonte: cotacao.fonte ? String(cotacao.fonte).slice(0, 40) : null };
+}
+
+// " · 72,25 €" ao lado de um valor em R$ (mesma regra do modo euro: precoMisto). Sem cotação → "".
+const eurAoLado = (valor, cotacao) => {
+  const e = cotacao ? eurTexto(valor, cotacao.taxa) : "";
+  return e ? ` · ${e}` : "";
+};
+
 const brl = (v) => `R$ ${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: Number.isInteger(Number(v)) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const dataHora = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-// Texto para o vendedor mandar ao cliente (WhatsApp).
+// Texto para o vendedor mandar ao cliente (WhatsApp). Com cotação congelada, cada valor sai também em €
+// e a cotação usada (a do momento da geração) vai junto.
 export function mensagemCliente(orc, link) {
   const t = totais(orc.itens, orc.desconto_pct);
-  const linhas = (orc.itens || []).map((i) => `• ${i.produto} (${i.sku}) — ${Number(i.preco) > 0 ? brl(i.preco) : "sob consulta"}`);
+  const cot = cotacaoDoOrcamento(orc);
+  const linhas = (orc.itens || []).map((i) => `• ${i.produto} (${i.sku}) — ${Number(i.preco) > 0 ? `${brl(i.preco)}${eurAoLado(i.preco, cot)}` : "sob consulta"}`);
   const cab = `Orçamento ${orc.codigo} — Nogária Outlet${orc.cliente_nome ? ` para ${orc.cliente_nome}` : ""}`;
   const rod = [
     t.pct ? `Desconto de ${t.pct}%: -${brl(t.desconto)}` : null,
-    `*Total: ${brl(t.total)}*${t.semPreco.length ? " (+ itens sob consulta)" : ""}`,
+    `*Total: ${brl(t.total)}${eurAoLado(t.total, cot)}*${t.semPreco.length ? " (+ itens sob consulta)" : ""}`,
+    cot && t.total > 0 ? textoCotacao(cot) : null,
     orc.validade ? `Válido até ${dataHora(orc.validade)}` : null,
     link ? `Veja e reserve: ${link}` : null,
   ].filter(Boolean);
@@ -94,4 +119,7 @@ export function mensagemCliente(orc, link) {
 }
 
 // Mensagem que o CLIENTE envia ao tocar "Quero reservar" na página pública.
-export const mensagemAceite = (orc) => `Olá! Quero reservar o orçamento ${orc.codigo} (${brl(totais(orc.itens, orc.desconto_pct).total)}).`;
+export const mensagemAceite = (orc) => {
+  const total = totais(orc.itens, orc.desconto_pct).total;
+  return `Olá! Quero reservar o orçamento ${orc.codigo} (${brl(total)}${eurAoLado(total, cotacaoDoOrcamento(orc))}).`;
+};

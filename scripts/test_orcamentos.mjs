@@ -1,6 +1,6 @@
 // Teste do núcleo puro de orçamentos. Rode: npm run test:orcamentos
 import assert from "node:assert/strict";
-import { podeTransitar, terminal, codigoOrcamento, proximoSeq, validadeEm, statusEfetivo, reservaAtiva, snapshotItens, totais, valoresPorItem, mensagemCliente, mensagemAceite, abaixoDoPiso } from "../src/lib/orcamentosCore.js";
+import { podeTransitar, terminal, codigoOrcamento, proximoSeq, validadeEm, statusEfetivo, reservaAtiva, snapshotItens, totais, valoresPorItem, mensagemCliente, mensagemAceite, abaixoDoPiso, cotacaoDoOrcamento, cotacaoParaSalvar } from "../src/lib/orcamentosCore.js";
 
 let n = 0;
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; console.log(`  ok  ${m}`); };
@@ -43,6 +43,18 @@ const m = mensagemCliente(orc, "https://x/o/abc");
 ok(m.includes("ORC-0012") && m.includes("Maria") && m.includes("Sofá (A)") && m.includes("https://x/o/abc") && m.includes("Desconto de 10%"), "mensagem completa");
 ok(m.includes("sob consulta"), "item sem preço aparece sob consulta");
 ok(mensagemAceite(orc).includes("ORC-0012"), "aceite cita o código");
+console.log("cotação do euro no orçamento");
+eq(cotacaoDoOrcamento(orc), null, "orçamento antigo (sem cotação) segue só em reais");
+const orcEur = { ...orc, cotacao_eur: "6.2500", cotacao_eur_em: "2026-10-03T12:00:00Z", cotacao_eur_fonte: "AwesomeAPI" };
+eq(cotacaoDoOrcamento(orcEur), { taxa: 6.25, em: "2026-10-03T12:00:00Z", fonte: "AwesomeAPI" }, "lê taxa, horário e fonte das colunas");
+eq(cotacaoParaSalvar({ taxa: 6.25, em: Date.parse("2026-10-03T12:00:00Z"), fonte: "AwesomeAPI" }),
+  { taxa: 6.25, em: "2026-10-03T12:00:00.000Z", fonte: "AwesomeAPI" }, "prepara a cotação para gravar (ISO)");
+eq(cotacaoParaSalvar(null), null, "sem cotação não grava nada");
+eq(cotacaoParaSalvar({ taxa: 0, em: Date.now() }), null, "taxa inválida não grava");
+const mEur = mensagemCliente(orcEur, "https://x/o/abc");
+ok(mEur.includes("€") && mEur.includes("Cotação: 1 € = R$ 6,25"), "mensagem ao cliente traz € e a cotação");
+ok(!m.includes("€"), "mensagem sem cotação não fala de euro");
+ok(mensagemAceite(orcEur).includes("€"), "aceite mostra o total em euro");
 console.log("trava de piso no orçamento");
 const itP = [{ sku: "A", preco: 100 }, { sku: "B", preco: 200 }];
 eq(abaixoDoPiso(itP, 0, { A: 90, B: 150 }).length, 0, "sem desconto, acima do piso: nada");
