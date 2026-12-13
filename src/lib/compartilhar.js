@@ -53,3 +53,19 @@ export function ehIOS(nav = typeof navigator !== "undefined" ? navigator : null)
   const ua = nav.userAgent || "";
   return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints || 0) > 1);
 }
+
+// iPhone/iPad: print() num iframe oculto não abre nada (nem erro). Abre o HTML numa aba nova e imprime
+// lá; se o print não vier, a aba fica aberta para Compartilhar → Imprimir. Tem de rodar AINDA dentro do
+// toque no botão (nada assíncrono antes), senão o iOS bloqueia a aba. Devolve "nova-aba" | "bloqueado".
+export function imprimirEmAbaNova(html, janela = typeof window !== "undefined" ? window : null, { atraso = 400 } = {}) {
+  const aba = janela?.open?.("", "_blank");
+  if (!aba) return "bloqueado";
+  aba.document.open();
+  aba.document.write(html);
+  aba.document.close();
+  const disparar = () => { try { aba.focus(); aba.print(); } catch { /* sem print: a aba fica para Compartilhar */ } };
+  // Folga para o WebKit terminar o layout (fotos/QR já são dataURI) antes do print.
+  if (aba.document.readyState === "complete") setTimeout(disparar, atraso);
+  else aba.addEventListener("load", () => setTimeout(disparar, atraso), { once: true });
+  return "nova-aba";
+}

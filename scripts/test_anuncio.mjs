@@ -6,7 +6,7 @@ import {
   gerarOrcamentoHTML, sheetAnuncio, documentoAnuncio,
 } from "../src/lib/anuncioTemplate.js";
 import { fmtBRL } from "../src/lib/model.js";
-import { ehIOS } from "../src/lib/compartilhar.js";
+import { ehIOS, imprimirEmAbaNova } from "../src/lib/compartilhar.js";
 
 let passou = 0;
 const ok = (c, msg) => { assert.ok(c, msg); passou++; console.log(`  ok  ${msg}`); };
@@ -176,5 +176,21 @@ eq(ehIOS({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebK
 eq(ehIOS({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", maxTouchPoints: 0 }), false, "Mac de mesa segue com o iframe");
 eq(ehIOS({ userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36", maxTouchPoints: 5 }), false, "Android segue com o iframe");
 eq(ehIOS(null), false, "sem navigator (node) não é iOS");
+
+console.log("imprimirEmAbaNova: escreve o HTML numa aba nova e chama o print dela");
+const registro = [];
+const abaFake = {
+  document: { readyState: "complete", open: () => registro.push("open"), write: (h) => registro.push(`write:${h}`), close: () => registro.push("close") },
+  focus: () => registro.push("focus"), print: () => registro.push("print"), addEventListener: () => {},
+};
+eq(imprimirEmAbaNova("<p>orc</p>", { open: () => abaFake }, { atraso: 0 }), "nova-aba", "abre a aba nova");
+ok(registro.includes("write:<p>orc</p>") && registro.indexOf("close") > registro.indexOf("write:<p>orc</p>"), "escreve o HTML e fecha o documento");
+await new Promise((r) => setTimeout(r, 10));
+ok(registro.includes("print"), "chama o print na aba nova");
+eq(imprimirEmAbaNova("<p>x</p>", { open: () => null }), "bloqueado", "pop-up bloqueado vira aviso, não silêncio");
+eq(imprimirEmAbaNova("<p>x</p>", null), "bloqueado", "sem window não quebra");
+const abaSemPrint = { ...abaFake, print: () => { throw new Error("sem print"); } };
+eq(imprimirEmAbaNova("<p>x</p>", { open: () => abaSemPrint }, { atraso: 0 }), "nova-aba", "print que falha não derruba (aba fica para Compartilhar)");
+await new Promise((r) => setTimeout(r, 10));
 
 console.log(`\n${passou} asserções OK`);
