@@ -43,18 +43,19 @@ function specRows(it) {
 
 const badgeEstado = (estado) => CATALOGO_ESTADO_BADGE[(estado || "").trim()] || null;
 
-// Valor em € ao lado do R$ (" · 72,25 €"), pela cotação congelada na geração do orçamento.
-// Mesma regra do modo euro do catálogo (precoMisto). Sem cotação ou sem preço → "".
-const sufixoEur = (brl, cotacao) => {
-  const eur = cotacao?.taxa > 0 ? eurTexto(brl, cotacao.taxa) : "";
-  return eur ? ` · ${eur}` : "";
+// Valor de um preço no texto do orçamento. Com cotação o € vem PRIMEIRO e em negrito do
+// WhatsApp ("*72,25 €* · R$ 289"): a cliente vende na Europa e o € é o valor que o comprador lê.
+// Mesma regra do modo euro do catálogo (precoMisto). Sem cotação → só "R$ 289".
+const valorTexto = (brl, cotacao) => {
+  const eur = cotacao?.taxa > 0 ? eurTexto(brl, cotacao.taxa, { negrito: true }) : "";
+  return eur ? `${eur} · ${fmtBRL(brl)}` : fmtBRL(brl);
 };
 
 // Linha de orçamento de um item, como aparece no texto enviado ao cliente:
-// "Furadeira de Impacto 750W — R$ 289" (com cotação: "— R$ 289 · 72,25 €"). Sem preço ideal → "sob consulta".
+// "Furadeira de Impacto 750W — R$ 289" (com cotação: "— *72,25 €* · R$ 289"). Sem preço ideal → "sob consulta".
 export function linhaOrcamento(it, cotacao = null) {
   const preco = precoVenda(it);
-  return `${nomeAnuncio(it)} — ${preco != null ? `${fmtBRL(preco)}${sufixoEur(preco, cotacao)}` : "sob consulta"}`;
+  return `${nomeAnuncio(it)} — ${preco != null ? valorTexto(preco, cotacao) : "sob consulta"}`;
 }
 
 // Soma do orçamento + quem está incompleto. Itens sem preço ficam FORA do total.
@@ -79,7 +80,7 @@ export function mensagemOrcamento(itens = [], { cotacao = null } = {}) {
   if (lista.length < 2 || total <= 0) return [...linhas, ...rodapeEur].join("\n");
 
   const sufixo = semPreco.length ? " (+ itens sob consulta)" : "";
-  return [...linhas, "", `Total: ${fmtBRL(total)}${sufixoEur(total, cotacao)}${sufixo}`, ...rodapeEur].join("\n");
+  return [...linhas, "", `Total: ${valorTexto(total, cotacao)}${sufixo}`, ...rodapeEur].join("\n");
 }
 
 // Mensagem que o CLIENTE dispara ao escanear o QR da página do produto
@@ -124,7 +125,11 @@ html,body { margin:0; padding:0; font-family:Arial,"Helvetica Neue",Helvetica,sa
 .priceband .lbl{ font-size:9pt; font-weight:700; letter-spacing:1px; opacity:.95; }
 .priceband .val{ font-size:27pt; font-weight:800; line-height:1; }
 .paycond{ font-size:8.5pt; color:#5f6e7a; margin-top:5px; }
-.eur{ font-size:10pt; color:var(--ink); margin-top:5px; } .eur b{ font-size:12pt; color:var(--navy); } .eur span{ font-size:8pt; color:#8a98a5; }
+/* Com cotação: faixa dupla, € em destaque (maior) e R$ ao lado; a cotação vem em letra pequena. */
+.priceband.duo{ align-items:flex-end; }
+.priceband .col{ display:flex; flex-direction:column; gap:4px; } .priceband .col.r{ text-align:right; align-items:flex-end; }
+.priceband .val.sec{ font-size:19pt; opacity:.95; }
+.cotacao{ font-size:8pt; color:#8a98a5; margin-top:5px; }
 .specs{ margin-top:6mm; display:grid; grid-template-columns:1fr 1fr; gap:0 22px; }
 .specs .row{ display:flex; justify-content:space-between; border-bottom:1px dotted var(--line); padding:5px 0; font-size:9.5pt; }
 .specs .k{ color:#8a98a5; } .specs .v{ color:var(--ink); font-weight:700; text-align:right; }
@@ -167,12 +172,20 @@ export function sheetAnuncio(it, opts = {}) {
     : "";
 
   const eur = preco != null && cotacao?.taxa > 0 ? eurTexto(preco, cotacao.taxa) : "";
-  const eurHtml = eur
-    ? `<div class="eur">Em euro: <b>${escapeHtml(eur)}</b> <span>${escapeHtml(textoCotacao(cotacao))}</span></div>`
-    : "";
-  const priceHtml = preco != null
-    ? `<div class="priceband"><span class="lbl">PREÇO À VISTA</span><span class="val">${escapeHtml(fmtBRL(preco))}</span></div>${eurHtml}<div class="paycond">${escapeHtml(pagamento)}</div>`
-    : `<div class="priceband"><span class="lbl">VALOR</span><span class="val">Sob consulta</span></div><div class="paycond">${escapeHtml(pagamento)}</div>`;
+  const paycond = `<div class="paycond">${escapeHtml(pagamento)}</div>`;
+  let priceHtml;
+  if (preco == null) {
+    priceHtml = `<div class="priceband"><span class="lbl">VALOR</span><span class="val">Sob consulta</span></div>${paycond}`;
+  } else if (eur) {
+    // € é o valor principal da folha; R$ fica ao lado, menor, e a cotação logo abaixo.
+    priceHtml =
+      `<div class="priceband duo">` +
+        `<div class="col"><span class="lbl">PREÇO EM EURO</span><span class="val">${escapeHtml(eur)}</span></div>` +
+        `<div class="col r"><span class="lbl">À VISTA EM REAIS</span><span class="val sec">${escapeHtml(fmtBRL(preco))}</span></div>` +
+      `</div><div class="cotacao">${escapeHtml(textoCotacao(cotacao))}</div>${paycond}`;
+  } else {
+    priceHtml = `<div class="priceband"><span class="lbl">PREÇO À VISTA</span><span class="val">${escapeHtml(fmtBRL(preco))}</span></div>${paycond}`;
+  }
 
   const estadoPartes = [
     badge ? `<b>Condição:</b> ${escapeHtml(badge.txt)}` : null,

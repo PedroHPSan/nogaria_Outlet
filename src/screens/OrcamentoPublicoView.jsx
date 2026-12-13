@@ -55,20 +55,29 @@ export default function OrcamentoPublicoView({ slug }) {
                 <p className="text-xs text-gray-500">{i.sku}{i.estado ? ` · ${i.estado}` : ""}</p>
               </div>
               <div className="text-right">
-                <p className="text-sm font-bold text-gray-900">{Number(i.preco) > 0 ? fmtBRL(i.preco) : "Sob consulta"}</p>
-                {Number(i.preco) > 0 && eur(i.preco) && <p className="text-xs text-gray-500">{eur(i.preco)}</p>}
+                {/* Com cotação, o € vem em destaque e o R$ embaixo, menor. */}
+                {Number(i.preco) > 0 && eur(i.preco) ? (
+                  <>
+                    <p className="text-base font-extrabold text-blue-800">{eur(i.preco)}</p>
+                    <p className="text-xs text-gray-500">{fmtBRL(i.preco)}</p>
+                  </>
+                ) : (
+                  <p className="text-sm font-bold text-gray-900">{Number(i.preco) > 0 ? fmtBRL(i.preco) : "Sob consulta"}</p>
+                )}
               </div>
             </div>
           ))}
         </div>
         <div className="bg-white rounded-xl border border-gray-200 px-4 py-3 text-sm space-y-1">
           {t.pct > 0 && <p className="flex justify-between text-gray-600"><span>Desconto {t.pct}%</span><span>- {fmtBRL(t.desconto)}</span></p>}
-          <p className="flex justify-between font-bold text-gray-900 text-base"><span>Total</span><span>{fmtBRL(t.total)}</span></p>
-          {t.total > 0 && eur(t.total) && (
+          {t.total > 0 && eur(t.total) ? (
             <>
-              <p className="flex justify-between font-semibold text-gray-700"><span>Total em euro</span><span>{eur(t.total)}</span></p>
+              <p className="flex justify-between font-extrabold text-blue-800 text-lg"><span>Total em euro</span><span>{eur(t.total)}</span></p>
+              <p className="flex justify-between font-semibold text-gray-700"><span>Total em reais</span><span>{fmtBRL(t.total)}</span></p>
               <p className="text-xs text-gray-500">{textoCotacao(cot)}</p>
             </>
+          ) : (
+            <p className="flex justify-between font-bold text-gray-900 text-base"><span>Total</span><span>{fmtBRL(t.total)}</span></p>
           )}
           <p className="text-xs text-gray-500">Válido até {new Date(orc.validade).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>
         </div>

@@ -154,18 +154,21 @@ ok(orcFotos.includes("SEM FOTO"), "2º item sem foto cai no placeholder");
 
 console.log("orçamento em euro (cotação da geração)");
 const cot = { taxa: 6.25, em: Date.UTC(2026, 11, 13, 15, 0), fonte: "AwesomeAPI" };
-eq(linhaOrcamento(base, cot), `Furadeira — ${fmtBRL(289)} · 57,80 €`, "linha traz o € (R$ +25% ÷ cotação)");
+eq(linhaOrcamento(base, cot), `Furadeira — *57,80 €* · ${fmtBRL(289)}`, "linha traz o € primeiro e em negrito (R$ +25% ÷ cotação)");
 eq(linhaOrcamento(base), `Furadeira — ${fmtBRL(289)}`, "sem cotação a linha fica só em reais");
 eq(linhaOrcamento({ ...base, preco_ideal: null }, cot).includes("€"), false, "sem preço não inventa €");
 const msgEur = mensagemOrcamento([base, { ...base, sku: "NOG-B", produto: "Serra", preco_ideal: 100 }], { cotacao: cot });
-ok(msgEur.includes(`Total: ${fmtBRL(389)} · 77,80 €`), "total em reais e em euro");
+ok(msgEur.includes(`Total: *77,80 €* · ${fmtBRL(389)}`), "total com o € primeiro e em negrito, R$ ao lado");
 ok(msgEur.endsWith("Cotação: 1 € = R$ 6,25 (13/12/2026 15:00 UTC)"), "mensagem fecha com a cotação usada");
 ok(mensagemOrcamento([base], { cotacao: cot }).includes("Cotação: 1 € = R$ 6,25"), "1 item também leva a cotação");
 ok(!mensagemOrcamento([base]).includes("€"), "sem cotação a mensagem não fala de euro");
 ok(!mensagemOrcamento([{ ...base, preco_ideal: null }], { cotacao: cot }).includes("Cotação"), "só sob consulta: sem linha de cotação");
 const sheetEur = sheetAnuncio(base, { cotacao: cot });
-ok(sheetEur.includes("Em euro") && sheetEur.includes("57,80 €") && sheetEur.includes("1 € = R$ 6,25"), "folha do PDF mostra € e cotação");
-ok(!sheetAnuncio(base, {}).includes("Em euro"), "folha sem cotação fica como antes");
+ok(sheetEur.includes("PREÇO EM EURO") && sheetEur.includes("1 € = R$ 6,25"), "folha do PDF mostra a faixa em euro e a cotação");
+ok(sheetEur.indexOf("57,80 €") < sheetEur.indexOf(fmtBRL(289)), "na faixa de preço o € vem antes do R$");
+ok(/<span class="val">57,80 €<\/span>/.test(sheetEur) && sheetEur.includes(`<span class="val sec">${fmtBRL(289)}</span>`), "€ no tamanho principal, R$ menor ao lado");
+ok(!sheetAnuncio(base, {}).includes("EURO") && sheetAnuncio(base, {}).includes("PREÇO À VISTA"), "folha sem cotação fica como antes");
+ok(!sheetAnuncio({ ...base, preco_ideal: null }, { cotacao: cot }).includes("EURO"), "sem preço: sob consulta, sem faixa em euro");
 ok(gerarOrcamentoHTML([base], { cotacao: cot }).includes("57,80 €"), "PDF do orçamento leva o €");
 
 console.log("ehIOS: no iPhone/iPad o PDF do orçamento abre em aba nova (print de iframe oculto não abre nada)");
