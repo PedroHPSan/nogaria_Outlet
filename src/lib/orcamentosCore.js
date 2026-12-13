@@ -92,10 +92,12 @@ export function cotacaoParaSalvar(cotacao) {
   return { taxa, em: em.toISOString(), fonte: cotacao.fonte ? String(cotacao.fonte).slice(0, 40) : null };
 }
 
-// " · 72,25 €" ao lado de um valor em R$ (mesma regra do modo euro: precoMisto). Sem cotação → "".
-const eurAoLado = (valor, cotacao) => {
-  const e = cotacao ? eurTexto(valor, cotacao.taxa) : "";
-  return e ? ` · ${e}` : "";
+// Valor no texto do orçamento salvo. Com cotação o € vem PRIMEIRO ("72,25 € · R$ 289"; com
+// negrito: "*72,25 €* · R$ 289"), porque é o valor que o comprador na Europa lê.
+// Mesma regra do modo euro (precoMisto). Sem cotação → só "R$ 289".
+const valorEurPrimeiro = (valor, cotacao, { negrito = false } = {}) => {
+  const e = cotacao ? eurTexto(valor, cotacao.taxa, { negrito }) : "";
+  return e ? `${e} · ${brl(valor)}` : brl(valor);
 };
 
 const brl = (v) => `R$ ${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: Number.isInteger(Number(v)) ? 0 : 2, maximumFractionDigits: 2 })}`;
@@ -106,11 +108,11 @@ const dataHora = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit"
 export function mensagemCliente(orc, link) {
   const t = totais(orc.itens, orc.desconto_pct);
   const cot = cotacaoDoOrcamento(orc);
-  const linhas = (orc.itens || []).map((i) => `• ${i.produto} (${i.sku}) — ${Number(i.preco) > 0 ? `${brl(i.preco)}${eurAoLado(i.preco, cot)}` : "sob consulta"}`);
+  const linhas = (orc.itens || []).map((i) => `• ${i.produto} (${i.sku}) — ${Number(i.preco) > 0 ? valorEurPrimeiro(i.preco, cot, { negrito: true }) : "sob consulta"}`);
   const cab = `Orçamento ${orc.codigo} — Nogária Outlet${orc.cliente_nome ? ` para ${orc.cliente_nome}` : ""}`;
   const rod = [
     t.pct ? `Desconto de ${t.pct}%: -${brl(t.desconto)}` : null,
-    `*Total: ${brl(t.total)}${eurAoLado(t.total, cot)}*${t.semPreco.length ? " (+ itens sob consulta)" : ""}`,
+    `*Total: ${valorEurPrimeiro(t.total, cot)}*${t.semPreco.length ? " (+ itens sob consulta)" : ""}`,
     cot && t.total > 0 ? textoCotacao(cot) : null,
     orc.validade ? `Válido até ${dataHora(orc.validade)}` : null,
     link ? `Veja e reserve: ${link}` : null,
@@ -121,5 +123,5 @@ export function mensagemCliente(orc, link) {
 // Mensagem que o CLIENTE envia ao tocar "Quero reservar" na página pública.
 export const mensagemAceite = (orc) => {
   const total = totais(orc.itens, orc.desconto_pct).total;
-  return `Olá! Quero reservar o orçamento ${orc.codigo} (${brl(total)}${eurAoLado(total, cotacaoDoOrcamento(orc))}).`;
+  return `Olá! Quero reservar o orçamento ${orc.codigo} (${valorEurPrimeiro(total, cotacaoDoOrcamento(orc))}).`;
 };
