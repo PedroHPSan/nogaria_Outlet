@@ -2,18 +2,20 @@
 // (orcamento_criar / orcamento_transicao). Regras puras em orcamentosCore.js.
 import { supabase } from "./supabase";
 import { EMPRESA } from "./empresa";
-import { snapshotItens, totais, podeTransitar } from "./orcamentosCore";
+import { snapshotItens, totais, podeTransitar, cotacaoParaSalvar } from "./orcamentosCore";
 
 export const linkOrcamento = (slug) => `${window.location.origin}/o/${slug}`;
 
 // itens: linhas de `itens` (preço de venda é congelado no snapshot). Código, slug, validade (48 h) e autor
-// são do banco (RPC orcamento_criar).
-export async function criarOrcamento(itens, { clienteNome, clienteWhatsapp, descontoPct = 0, vendedorNome, vendedorWhatsapp } = {}) {
+// são do banco (RPC orcamento_criar). cotacao { taxa, em, fonte }: a do momento em que o orçamento foi
+// gerado, congelada junto (null → orçamento só em reais).
+export async function criarOrcamento(itens, { clienteNome, clienteWhatsapp, descontoPct = 0, vendedorNome, vendedorWhatsapp, cotacao = null } = {}) {
   const snap = snapshotItens(itens);
   const { data, error } = await supabase.rpc("orcamento_criar", {
     p_itens: snap, p_cliente_nome: clienteNome?.trim() || null, p_cliente_whatsapp: clienteWhatsapp?.replace(/\D/g, "") || null,
     p_desconto_pct: totais(snap, descontoPct).pct, p_vendedor_nome: vendedorNome?.trim() || null,
     p_vendedor_whatsapp: vendedorWhatsapp?.replace(/\D/g, "") || EMPRESA.whatsapp,
+    p_cotacao: cotacaoParaSalvar(cotacao),
   });
   if (error) throw error;
   return data;

@@ -23,11 +23,11 @@ grant execute on function pg_temp.erro(text), pg_temp.reservas_de(text) to authe
 -- ---- sem login -------------------------------------------------------------------------------------------------------
 insert into res select 'anon não executa as RPCs novas',
   not has_function_privilege('anon','sacola_separar(jsonb,text,text,uuid,text)','execute')
-  and not has_function_privilege('anon','orcamento_criar(jsonb,text,text,numeric,text,text)','execute')
+  and not has_function_privilege('anon','orcamento_criar(jsonb,text,text,numeric,text,text,jsonb)','execute')
   and not has_function_privilege('anon','orcamento_transicao(uuid,text,text)','execute'), null;
 insert into res select 'authenticated executa as RPCs novas',
   has_function_privilege('authenticated','sacola_separar(jsonb,text,text,uuid,text)','execute')
-  and has_function_privilege('authenticated','orcamento_criar(jsonb,text,text,numeric,text,text)','execute')
+  and has_function_privilege('authenticated','orcamento_criar(jsonb,text,text,numeric,text,text,jsonb)','execute')
   and has_function_privilege('authenticated','orcamento_transicao(uuid,text,text)','execute'), null;
 insert into res select 'helpers internos não são executáveis pelo app',
   not has_function_privilege('authenticated','orc_codigo_novo()','execute') and not has_function_privilege('authenticated','orc_exigir_login()','execute'), null;
@@ -124,6 +124,28 @@ insert into res select 'operador confirma venda de orçamento enviado',
 create temp table e1 as select * from orcamento_transicao((select id from s1), 'ENTREGUE');
 insert into res select 'operador marca entregue a sacola do WhatsApp vendida',
   x.status = 'ENTREGUE' and (select bool_and(status::text = 'ENTREGUE') from itens where sku in ('R1','R2')), null from e1 x;
+
+-- ---- cotação do euro congelada na geração (20261213100000) ------------------------------------------------------------
+create temp table o5 as select * from orcamento_criar('[{"sku":"R4","produto":"Relógio","preco":80}]', 'Hugo', null, 0, null, null,
+  jsonb_build_object('taxa', 6.35123, 'em', now() - interval '2 minutes', 'fonte', 'AwesomeAPI'));
+insert into res select 'orçamento guarda a cotação do euro da geração (taxa, horário e fonte)',
+  cotacao_eur = 6.3512 and cotacao_eur_fonte = 'AwesomeAPI'
+  and cotacao_eur_em between now() - interval '3 minutes' and now() - interval '1 minute', cotacao_eur::text from o5;
+insert into res select 'orçamento sem cotação segue só em reais',
+  cotacao_eur is null and cotacao_eur_em is null and cotacao_eur_fonte is null, null from o3;
+create temp table o6 as select * from orcamento_criar('[{"sku":"R4","produto":"Relógio","preco":80}]', 'Iara', null, 0, null, null,
+  jsonb_build_object('taxa', 6.2, 'em', now() - interval '2 days', 'fonte', 'BCE'));
+insert into res select 'cotação velha (mais de 1 dia) não é gravada', cotacao_eur is null and cotacao_eur_fonte is null, null from o6;
+create temp table o7 as select * from orcamento_criar('[{"sku":"R4","produto":"Relógio","preco":80}]', 'Juca', null, 0, null, null,
+  '{"taxa":"abc","em":"ontem"}'::jsonb);
+insert into res select 'cotação inválida não é gravada nem derruba o orçamento',
+  cotacao_eur is null and cotacao_eur_em is null and total = 80, null from o7;
+create temp table o8 as select * from orcamento_criar('[{"sku":"R4","produto":"Relógio","preco":80}]', 'Kai', null, 0, null, null,
+  jsonb_build_object('taxa', 0, 'em', now()));
+insert into res select 'cotação zero não é gravada', cotacao_eur is null, null from o8;
+select status from orcamento_transicao((select id from o5), 'ENVIADO');
+insert into res select 'página pública devolve a cotação congelada',
+  (select p.cotacao_eur = 6.3512 and p.cotacao_eur_fonte = 'AwesomeAPI' from orcamento_publico((select slug from o5)) p), null;
 
 reset role;
 insert into res select 'mesmo cliente pelo nome sem acento e caixa', public.orc_mesmo_cliente('José Ávila', null, ' jose avila ', null)

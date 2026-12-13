@@ -5,7 +5,8 @@ import { X, Loader2, Search, Copy, Check, AlertTriangle } from "lucide-react";
 import {
   listarOrcamentos, marcarEnviado, reservarOrcamento, cancelarOrcamento, confirmarVenda, linkOrcamento,
 } from "../lib/orcamentos";
-import { STATUS_ORC, statusEfetivo, totais, mensagemCliente, podeTransitar } from "../lib/orcamentosCore";
+import { STATUS_ORC, statusEfetivo, totais, mensagemCliente, podeTransitar, cotacaoDoOrcamento } from "../lib/orcamentosCore";
+import { eurTexto } from "../lib/precoEuro";
 import { fmtBRL } from "../lib/model";
 import { usePodeGerirVenda, usePodeEstornarVenda } from "../lib/permissoes";
 import { devolverSacola, resumoDevolucao } from "../lib/devolucao";
@@ -76,13 +77,15 @@ export default function OrcamentosScreen({ user, onClose, onMudou }) {
         {lista?.map((orc) => {
           const ef = statusEfetivo(orc);
           const t = totais(orc.itens, orc.desconto_pct);
+          const cot = cotacaoDoOrcamento(orc);
+          const totalEur = cot ? eurTexto(t.total, cot.taxa) : "";
           const pode = (para) => ef === orc.status && podeTransitar(orc.status, para);
           return (
             <div key={orc.id} className="bg-white rounded-xl border border-gray-200 p-3 space-y-2">
               <div className="flex items-center gap-2">
                 <span className="font-mono font-bold text-gray-900">{orc.codigo}</span>
                 <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${COR[ef]}`}>{ef}</span>
-                <span className="ml-auto font-bold text-gray-900">{fmtBRL(t.total)}</span>
+                <span className="ml-auto font-bold text-gray-900">{fmtBRL(t.total)}{totalEur && <span className="ml-1.5 text-xs font-semibold text-gray-500">· {totalEur}</span>}</span>
               </div>
               <p className="text-xs text-gray-600">
                 {orc.cliente_nome || "Sem cliente"} · {orc.itens.length} item(ns){t.pct ? ` · −${t.pct}%` : ""} · válido até {new Date(orc.validade).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}

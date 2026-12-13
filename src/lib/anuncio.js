@@ -37,8 +37,9 @@ export const LIMITE_ORCAMENTO = 10;
 
 // Monta o orçamento de 1..LIMITE_ORCAMENTO itens (NÃO imprime). Cada página
 // leva o QR do seu próprio produto; o `link` devolvido é o do orçamento todo.
-// onProgress(feitas, total) roda a cada item concluído.
-export async function montarOrcamento(itens, { empresa = EMPRESA, onProgress } = {}) {
+// onProgress(feitas, total) roda a cada item concluído. cotacao { taxa, em, fonte }:
+// a do momento da geração; o PDF e a mensagem saem também em € com ela (null → só R$).
+export async function montarOrcamento(itens, { empresa = EMPRESA, onProgress, cotacao = null } = {}) {
   const lista = itens || [];
   if (!lista.length) throw new Error("Selecione ao menos um produto.");
   if (lista.length > LIMITE_ORCAMENTO) {
@@ -59,11 +60,12 @@ export async function montarOrcamento(itens, { empresa = EMPRESA, onProgress } =
   );
 
   const porSku = Object.fromEntries(partes);
-  const mensagem = mensagemOrcamento(lista);
+  const mensagem = mensagemOrcamento(lista, { cotacao });
   const { total, semPreco, semFoto } = totaisOrcamento(lista);
   return {
-    html: gerarOrcamentoHTML(lista, { porSku, empresa }),
+    html: gerarOrcamentoHTML(lista, { porSku, empresa, cotacao }),
     mensagem,
+    cotacao,
     link: waLinkSemDestino(mensagem),
     total,
     semPreco,
