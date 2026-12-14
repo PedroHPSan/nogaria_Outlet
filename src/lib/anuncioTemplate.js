@@ -98,8 +98,17 @@ html,body { margin:0; padding:0; font-family:Arial,"Helvetica Neue",Helvetica,sa
 :root{ --navy:#004078; --cyan:#2BB5E8; --green:#5CB85C; --ink:#22303c; --line:#e6ebf0; }
 /* Altura FIXA (não min-height): o conteúdo que sobrar é cortado em vez de
    vazar para uma 2ª página — 1 produto = 1 folha A4, sempre. */
-.sheet{ width:210mm; height:297mm; overflow:hidden; padding:14mm 15mm 0; position:relative; display:flex; flex-direction:column; page-break-after:always; }
-.sheet:last-child{ page-break-after:auto; }
+.sheet{ width:210mm; height:297mm; overflow:hidden; padding:14mm 15mm 0; position:relative; display:flex; flex-direction:column; }
+/* Quebra ANTES de cada folha seguinte (não depois de cada uma): nenhuma página extra no fim. */
+.sheet + .sheet{ break-before:page; page-break-before:always; }
+/* Na impressão a folha acompanha a área útil da página. Com margem de impressora, papel Carta ou
+   o iPhone (que ignora a margem 0), a área fica menor que 297mm: a folha de 297mm transbordava e
+   cada produto ganhava uma página quase em branco com a sobra do rodapé. 100vh = altura da página;
+   max = A4; min = piso para navegador que não mede vh pela página (o conteúdo ainda cabe em 240mm). */
+@media print {
+  .sheet{ height:100vh; max-height:297mm; min-height:240mm; }
+  .photo{ min-height:30mm; }
+}
 /* Só na prévia em tela: separa visualmente uma folha da outra. */
 @media screen { .sheet + .sheet{ border-top:1px dashed #cbd5e1; } }
 .head{ display:flex; align-items:center; justify-content:space-between; border-bottom:2px solid var(--line); padding-bottom:9px; }

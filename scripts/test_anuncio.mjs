@@ -120,8 +120,9 @@ const itensOrc = [
 const orc = gerarOrcamentoHTML(itensOrc);
 eq((orc.match(/<div class="sheet">/g) || []).length, 3, "uma folha por produto");
 eq((orc.match(/<!DOCTYPE html>/g) || []).length, 1, "um único documento");
-ok(orc.includes("page-break-after:always"), "CSS quebra página entre folhas");
-ok(orc.includes(".sheet:last-child"), "última folha não força quebra");
+ok(/\.sheet \+ \.sheet\{[^}]*break-before:page/.test(orc), "CSS quebra página só entre folhas (antes da seguinte)");
+ok(!orc.includes("page-break-after:always"), "nenhuma folha força quebra depois de si (sem página extra)");
+ok(/@media print \{\s*\.sheet\{[^}]*height:100vh[^}]*max-height:297mm[^}]*min-height:240mm/.test(orc), "na impressão a folha cabe na área útil da página");
 ok(/\.sheet\{[^}]*height:297mm/.test(orc), "folha tem altura A4 fixa (não min-height)");
 ok(/\.sheet\{[^}]*overflow:hidden/.test(orc), "folha corta o excedente (1 produto = 1 página)");
 
